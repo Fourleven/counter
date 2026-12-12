@@ -1,0 +1,58 @@
+diff --git a/lib/core/browser/in_app_browser_policy.dart b/lib/core/browser/in_app_browser_policy.dart
+index 1078460..9986165 100644
+--- a/lib/core/browser/in_app_browser_policy.dart
++++ b/lib/core/browser/in_app_browser_policy.dart
+@@ -85,7 +85,10 @@ Uri? normalizeBrowserAddress(String value) {
+ ///   never a search either.
+ /// - No spaces and it reads as a host (a dot, an IPv4/IPv6 literal, loopback,
+ ///   a domain with a port): navigates, `https` (`http` for loopback).
+-/// - A word with no dot («youtube»), or any text with spaces: a Google search.
++/// - A word with no dot («youtube»), or any text with spaces: a Bing search.
++///   Chinese network access: Google is blocked by the Great Firewall; Bing
++///   (`cn.bing.com`) is reachable without a proxy. This app-level search is
++///   the only place that changes; the agent's own rules stay untouched.
+ ///
+ /// The agent's browser control keeps [normalizeBrowserAddress] and its
+ /// narrower rules; only the person's address bar searches.
+@@ -94,7 +97,7 @@ Uri? browserBarTarget(String value) {
+   if (text.isEmpty) return null;
+   if (_typedScheme.hasMatch(text)) return normalizeBrowserAddress(text);
+   if (_readsAsHost(text)) return normalizeBrowserAddress(text);
+-  return Uri.https('www.google.com', '/search', {'q': text});
++  return Uri.https('cn.bing.com', '/search', {'q': text});
+ }
+ 
+ /// A host the way a browser's bar reads one: no whitespace and either a
+diff --git a/test/browser_address_bar_test.dart b/test/browser_address_bar_test.dart
+index 4b664d5..fbe3e48 100644
+--- a/test/browser_address_bar_test.dart
++++ b/test/browser_address_bar_test.dart
+@@ -47,24 +47,24 @@ void main() {
+     test('a single word with no dot is a search, not https://word', () {
+       final uri = browserBarTarget('youtube')!;
+       expect(uri.scheme, 'https');
+-      expect(uri.host, 'www.google.com');
++      expect(uri.host, 'cn.bing.com');
+       expect(uri.path, '/search');
+       expect(uri.queryParameters['q'], 'youtube');
+     });
+ 
+     test('text with spaces is a search, encoded', () {
+       final uri = browserBarTarget('mi gato & su perro')!;
+-      expect(uri.host, 'www.google.com');
++      expect(uri.host, 'cn.bing.com');
+       expect(uri.queryParameters['q'], 'mi gato & su perro');
+       expect(uri.toString(), isNot(contains(' ')));
+     });
+ 
+     test('looks like a name but has spaces: still a search', () {
+-      expect(browserBarTarget('example.com es lento')!.host, 'www.google.com');
++      expect(browserBarTarget('example.com es lento')!.host, 'cn.bing.com');
+     });
+ 
+     test('a word with a port but no dot is a search (not loopback)', () {
+-      expect(browserBarTarget('youtube:8080')!.host, 'www.google.com');
++      expect(browserBarTarget('youtube:8080')!.host, 'cn.bing.com');
+     });
+   });
+ 

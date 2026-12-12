@@ -1,0 +1,373 @@
+diff --git a/lib/core/services/active_chat_service.dart b/lib/core/services/active_chat_service.dart
+index 54cf329..a4be453 100644
+--- a/lib/core/services/active_chat_service.dart
++++ b/lib/core/services/active_chat_service.dart
+@@ -912,7 +912,19 @@ Map<String, dynamic>? normalizeTranscriptMessageForDisplay(
+     normalized[queuedPromptPlaceholderKey] = true;
+   }
+   final generatedImages = _generatedImageMetadataOf(message);
+-  if (generatedImages.isNotEmpty) {
++  final textMedia = _assistantTextMediaMetadata(
++    message,
++    role,
++    existingSources: _renderableGeneratedImageSources(generatedImages),
++  );
++  if (textMedia.isNotEmpty) {
++    // 助手正文里的 MEDIA: 裸路径（视频/音频/PDF/zip/txt 等）——图片另有原路，
++    // 这里只补非图片，复用既有的工具媒体卡片（走 /api/files/download 取件）。
++    normalized[_generatedImagesMetadataKey] = _mergeGeneratedImageMetadata(
++      generatedImages,
++      textMedia,
++    );
++  } else if (generatedImages.isNotEmpty) {
+     normalized[_generatedImagesMetadataKey] = generatedImages;
+   }
+   final toolResultEvidence = message[assistantToolResultEvidenceKey];
+@@ -1583,6 +1595,63 @@ Map<String, dynamic> _generatedImageMetadata(
+ 
+ /// `media_kind` of files announced by a text tool result through `MEDIA:`
+ /// directives (any media kind; rendered as the canonical media card).
++
++/// 助手正文里以整行 `MEDIA:<绝对路径>` 公告的非图片文件，转成既有的
++/// 「工具媒体」卡片条目；图片不在此列（沿用原来的内联/缓存路径）。
++List<Map<String, dynamic>> _assistantTextMediaMetadata(
++  Map<String, dynamic> message,
++  String role, {
++  Set<String> existingSources = const <String>{},
++}) {
++  if (role != 'assistant') return const [];
++  final content = message['content'];
++  if (content is! String || !content.contains('MEDIA:')) return const [];
++  final references = GeneratedMediaService.referencesFromToolText(content);
++  if (references.isEmpty) return const [];
++  final entries = <Map<String, dynamic>>[];
++  var index = 0;
++  for (final reference in references) {
++    // 图片一般有服务端内联通道；只有它没覆盖到的（例如只发了 MEDIA: 路径的
++    // GIF）才补一张卡片，避免同一张图出两次。
++    if (reference.kind == GeneratedMediaKind.image &&
++        existingSources.contains(reference.source)) {
++      continue;
++    }
++    entries.add(
++      _toolMediaMetadata(reference, 'assistant-text-media-${index++}'),
++    );
++  }
++  return List<Map<String, dynamic>>.unmodifiable(entries);
++}
++
++/// 只有真正会被渲染成图片的条目才算「已有内联图」。
++/// 服务端缓存图只认 png/jpg/webp（见 chat_screen 的 basename 校验），
++/// 其它扩展名（例如 .gif）即使带了元数据也渲染不出来，会被当普通文件跳过。
++final RegExp _renderableImageBasenameRe = RegExp(
++  r'^[A-Za-z0-9._-]+\.(?:png|jpe?g|webp)$',
++  caseSensitive: false,
++);
++
++Set<String> _renderableGeneratedImageSources(
++  List<Map<String, dynamic>> entries,
++) {
++  final sources = <String>{};
++  for (final entry in entries) {
++    final source = entry['source'];
++    if (source is! String || source.trim().isEmpty) continue;
++    final kind = entry['kind'];
++    if (kind == 'https') {
++      sources.add(source);
++      continue;
++    }
++    final basename = entry['basename'];
++    if (basename is String && _renderableImageBasenameRe.hasMatch(basename)) {
++      sources.add(source);
++    }
++  }
++  return sources;
++}
++
+ const _toolMediaKind = 'tool_media';
+ 
+ Map<String, dynamic> _toolMediaMetadata(
+@@ -25602,8 +25671,16 @@ class ActiveChat with WidgetsBindingObserver {
+         !acknowledged &&
+         prompt.isNotEmpty &&
+         _newestLocalUserIs(prompt)) {
+-      final stored = await _durableTranscriptHasNewestPrompt(prompt);
++      var stored = await _durableTranscriptHasNewestPrompt(prompt);
+       if (!_canSettleTurn(turnEpoch)) return;
++      // El cierre del turno puede llegar antes de que el servidor haya
++      // persistido la fila del prompt que acaba de aceptar: una sola lectura
++      // demasiado pronto declaraba «no enviado» un mensaje que sí llegó.
++      for (var attempt = 0; stored == false && attempt < 2; attempt++) {
++        await Future<void>.delayed(const Duration(milliseconds: 450));
++        if (!_canSettleTurn(turnEpoch)) return;
++        stored = await _durableTranscriptHasNewestPrompt(prompt);
++      }
+       if (stored == false) {
+         turnRegistryTrace('settle_unsent', {'site': site});
+         _sealRecoveredLiveActivity(completed: false);
+@@ -33359,12 +33436,17 @@ class ActiveChat with WidgetsBindingObserver {
+         return ApprovalSendResult.ignored;
+       }
+       if (runId != null) {
+-        await _notifications?.cancelApproval(
+-          connId: connection.id,
+-          profile: sessionProfile,
+-          runId: runId,
+-          approvalId: approvalId,
+-        );
++        try {
++          await _notifications?.cancelApproval(
++            connId: connection.id,
++            profile: sessionProfile,
++            runId: runId,
++            approvalId: approvalId,
++          );
++        } on Object {
++          // La aprobación ya se aplicó en el gateway: un fallo al retirar la
++          // notificación local no puede convertirla en «no enviada».
++        }
+       }
+       if (!requestStillCurrent()) return ApprovalSendResult.ignored;
+       _recordApprovalDecision(choice);
+@@ -37971,6 +38053,11 @@ class ActiveChatService {
+   /// transcript tails). Null keeps everything in memory, as before.
+   final ColdStartStore? coldStartStore;
+ 
++  /// Cola de arranque en frío al día. Sin esto, matar la app desde
++  /// «recientes» no pasa por background ni por release, así que el disco se
++  /// queda con la conversación de antes. Se dispara con el cambio de estado
++  /// del turno (no por reloj) y solo escribe si el número de filas cambió.
++
+   /// Loader used when [attach] gets none (widget tests drive real screens).
+   @visibleForTesting
+   final StoredSessionMessageLoader? defaultStoredMessageLoaderForTesting;
+@@ -39970,9 +40057,6 @@ class ActiveChatService {
+     );
+   }
+ 
+-  /// cs1215: the app is leaving the foreground (Android may kill it next).
+-  /// Saves the settled tail of every open chat; released chats were saved
+-  /// when they were released.
+   void persistColdStartTails() {
+     if (coldStartStore == null || _disposed) return;
+     for (final chat in _chats.values) {
+diff --git a/lib/core/services/connection_manager.dart b/lib/core/services/connection_manager.dart
+index 4b79d33..5e56d2a 100644
+--- a/lib/core/services/connection_manager.dart
++++ b/lib/core/services/connection_manager.dart
+@@ -1437,6 +1437,7 @@ class ApiClient {
+     int pageSize = 200,
+     bool Function(List<Session> sessions)? enough,
+     int? maxPages,
++    Duration? timeout,
+   }) async {
+     var pagesRead = 0;
+     final dashboard = _profileDashboard;
+@@ -1492,9 +1493,25 @@ class ApiClient {
+         final uri = Uri.parse(
+           '$baseUrl/$endpoint', // U6c
+         ).replace(queryParameters: query);
+-        final res = await _http
+-            .within(_requestTimeout)
+-            .get(uri, headers: _headers);
++        // One retry on a transient read: over a relayed link (DERP) a
++        // single stall used to surface as «the server refused the list».
++        Future<http.Response> readPage() =>
++            _http.within(timeout ?? _requestTimeout).get(uri, headers: _headers);
++        http.Response res;
++        try {
++          res = await readPage();
++        } on Object catch (error) {
++          // One retry on a transient read: over a relayed link (DERP) a
++          // single stall used to surface as «the server refused the list».
++          // Anything that is not a transport stall is a real read failure.
++          if (error is! TimeoutException &&
++              error is! http.ClientException &&
++              error is! SocketException) {
++            rethrow;
++          }
++          await Future<void>.delayed(const Duration(milliseconds: 900));
++          res = await readPage();
++        }
+         if (res.statusCode != 200) throw readFailure(res.statusCode);
+         data = jsonDecode(res.body) as Map<String, dynamic>;
+       }
+diff --git a/lib/core/services/notifications/background_listener.dart b/lib/core/services/notifications/background_listener.dart
+index 8c50cf1..7afb24d 100644
+--- a/lib/core/services/notifications/background_listener.dart
++++ b/lib/core/services/notifications/background_listener.dart
+@@ -3724,7 +3724,7 @@ class BackgroundListener {
+   @visibleForTesting
+   static ({String title, String text, List<NotificationButton> buttons})
+   networkCard(NotifL10n t, {required bool connected}) => (
+-    title: connected ? t.bgConnected : 'Console',
++    title: connected ? t.bgConnected : 'Counter',
+     text: connected ? '' : t.bgActive,
+     buttons: [NotificationButton(id: 'stop', text: t.bgStop)],
+   );
+@@ -3888,7 +3888,7 @@ class BackgroundListener {
+     final result = await FlutterForegroundTask.startService(
+       serviceId: 256,
+       serviceTypes: await _voiceServiceTypes(prefs),
+-      notificationTitle: 'Console',
++      notificationTitle: 'Counter',
+       notificationText: t.voiceActive,
+       notificationIcon: _voiceNotificationIcon(paused: false),
+       notificationButtons: [
+@@ -3955,7 +3955,7 @@ class BackgroundListener {
+     final result = await FlutterForegroundTask.startService(
+       serviceId: 256,
+       serviceTypes: await _readAloudServiceTypes(prefs),
+-      notificationTitle: 'Console',
++      notificationTitle: 'Counter',
+       notificationText: paused ? t.readAloudPaused : t.readAloudPlaying,
+       notificationIcon: _serviceNotificationIcon,
+       notificationButtons: [
+@@ -3997,7 +3997,7 @@ class BackgroundListener {
+     final prefs = await SharedPreferences.getInstance();
+     final t = NotifL10n.of(prefs);
+     await FlutterForegroundTask.updateService(
+-      notificationTitle: 'Console',
++      notificationTitle: 'Counter',
+       notificationText: paused ? t.readAloudPaused : t.readAloudPlaying,
+       notificationIcon: _serviceNotificationIcon,
+       notificationButtons: [
+@@ -4030,7 +4030,7 @@ class BackgroundListener {
+     final t = NotifL10n.of(prefs);
+     final projection = _voiceProjection(t, state);
+     await FlutterForegroundTask.updateService(
+-      notificationTitle: 'Console',
++      notificationTitle: 'Counter',
+       notificationText: projection.text,
+       notificationIcon: _voiceNotificationIcon(paused: projection.paused),
+       notificationButtons: [
+diff --git a/lib/core/services/tui_gateway_client.dart b/lib/core/services/tui_gateway_client.dart
+index 7532aff..164ef75 100644
+--- a/lib/core/services/tui_gateway_client.dart
++++ b/lib/core/services/tui_gateway_client.dart
+@@ -1811,11 +1811,45 @@ class TuiGatewayClient
+   ) async {
+     final timeout =
+         approvalRespondRpcTimeoutForTesting ?? approvalRespondRpcTimeout;
++    Future<Map<String, dynamic>> send() async {
++      try {
++        return await _request('approval.respond', params, timeout: timeout);
++      } on TuiGatewayRpcError catch (error) {
++        if (error.failureKind != TuiGatewayRpcFailureKind.timeout) rethrow;
++        return _request('approval.respond', params, timeout: timeout);
++      }
++    }
++
++    final session = params['session_id'];
++    if (session is String && session.trim().isNotEmpty) {
++      return _retryAfterResume(session.trim(), send);
++    }
++    return send();
++  }
++
++  /// 1.0 answers `4001 permission_denied / resume required` when this socket
++  /// has no live subscription for the session yet — a phone reconnect opens a
++  /// second socket while the UI still points at the old one, so the first
++  /// attach or approval lands on a socket the gateway never resumed. Resume
++  /// once and retry, instead of surfacing a false failure to the user.
++  Future<T> _retryAfterResume<T>(
++    String sessionId,
++    Future<T> Function() send,
++  ) async {
+     try {
+-      return await _request('approval.respond', params, timeout: timeout);
++      return await send();
+     } on TuiGatewayRpcError catch (error) {
+-      if (error.failureKind != TuiGatewayRpcFailureKind.timeout) rethrow;
+-      return _request('approval.respond', params, timeout: timeout);
++      final data = error.data;
++      final resumeRequired = error.code == 4001 &&
++          (data['detail'] == 'resume required' ||
++              (data['reason'] == 'permission_denied' &&
++                  data['field'] == 'subscription'));
++      if (!resumeRequired) rethrow;
++      await _requestExclusiveSessionMutation('session.resume', {
++        'session_id': sessionId,
++        'source': 'desktop',
++      }, preserveCapabilityFailure: true);
++      return send();
+     }
+   }
+ 
+@@ -11575,9 +11609,12 @@ class TuiGatewayClient
+     };
+     // The authority only STAGES the upload: the image reaches the model when
+     // the next `prompt.submit` names it in `attachments`.
+-    final result = canonical
+-        ? await _requestConnected('image.attach_bytes', params)
+-        : await _requestExclusiveSessionMutation('image.attach_bytes', params);
++    final result = await _retryAfterResume(
++      runtimeSessionId,
++      () => canonical
++          ? _requestConnected('image.attach_bytes', params)
++          : _requestExclusiveSessionMutation('image.attach_bytes', params),
++    );
+     if (result['attached'] != true) {
+       throw const TuiGatewayRpcError(
+         'image.attach_bytes',
+@@ -11628,9 +11665,12 @@ class TuiGatewayClient
+         (_sessionAuthority == SessionAuthorityCapability.unknown &&
+             await _canonicalNow());
+     // The reply carries the `@file:` reference the prompt text embeds.
+-    final result = canonical
+-        ? await _requestConnected('file.attach', params)
+-        : await _requestExclusiveSessionMutation('file.attach', params);
++    final result = await _retryAfterResume(
++      runtimeSessionId,
++      () => canonical
++          ? _requestConnected('file.attach', params)
++          : _requestExclusiveSessionMutation('file.attach', params),
++    );
+     if (result['attached'] != true || result['ref_text'] == null) {
+       throw const TuiGatewayRpcError(
+         'file.attach',
+@@ -12284,14 +12324,37 @@ class TuiGatewayClient
+           !const {'once', 'session', 'always', 'deny'}.contains(choice)) {
+         throw const TuiGatewayRpcError(method, 'Invalid approval response');
+       }
+-      final result = await _answerCanonicalPrompt(
+-        method: method,
+-        kind: 'approval',
+-        session: _validatedRuntimeId(method, runtimeSessionId),
+-        promptId: request,
+-        value: choice,
++      final result = await _retryAfterResume(
++        runtimeSessionId,
++        () => _answerCanonicalPrompt(
++          method: method,
++          kind: 'approval',
++          session: _validatedRuntimeId(method, runtimeSessionId),
++          promptId: request,
++          value: choice,
++        ),
+       );
+-      if (result == null) throw _canonicalExpired(method);
++      if (result == null) {
++        // The socket's ledger lost this prompt across a reconnect. 1.0 still
++        // settles it by request_id through approval.respond, so try that
++        // before telling the user the decision could not be sent.
++        final fallback = await _approvalRespond({
++          'session_id': runtimeSessionId,
++          'choice': choice,
++          'request_id': request,
++        });
++        try {
++          return DesktopApprovalResult.fromJson(fallback);
++        } on FormatException {
++          throw const TuiGatewayRpcError(method, 'Invalid approval response');
++        }
++      }
++      final rawResolved = result['resolved'];
++      // 1.0 answers `{"resolved": n}` (the canonical adapter's `status` key is
++      // not present); accept either shape instead of reading success as 0.
++      if (rawResolved is int) {
++        return DesktopApprovalResult(resolved: rawResolved == 0 ? 0 : 1);
++      }
+       return DesktopApprovalResult(
+         resolved: result['status'] == 'resolved' ? 1 : 0,
+       );

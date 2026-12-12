@@ -1,0 +1,50 @@
+# 每个补丁只做一件事。上游更新后按这个表逐条判断：
+#   drop_when 成立 -> 删补丁；upstream 指向上游已覆盖的位置。
+- id: platform-ui
+  file: 0001-platform-ui.patch
+  why: HarmonyOS 图片选择、相机、输入法避让、附件卡片和输入框的平台分支。
+  upstream: v1.5 的 chat/room 仍直接走 image_picker；没有 ohos 分支。
+  drop_when: 上游把 image_picker 的 ohos 实现接进这两条调用链。
+  conflict_risk: chat_screen.dart、room_screen.dart、attachment_*、*composer.dart
+- id: network-retry
+  file: 0002-network-retry.patch
+  why: 1.0.2 网关没有 approval.settled；resume 前重发和重连需要兜底。
+  upstream: v1.5 已覆盖 stop/interrupt/redirect 的 resume，但 attach/approval 等路径仍缺。
+  drop_when: 上游把 _retryAfterResume 扩到所有 4001 路径，并补 approval 关闭。
+  conflict_risk: active_chat_service.dart、tui_gateway_client.dart、connection_manager.dart
+- id: approval
+  file: 0003-approval.patch
+  why: 1.0.2 的 approval.respond 只回 resolved，不推 approval.settled；本地要先关闭 dock。
+  upstream: v1.5 的 dock 仍是单次 onChoice，没有 settled 兼容层。
+  drop_when: 网关补 approval.settled，或上游 dock 自己处理 resolved-only。
+  conflict_risk: chat_approval_dock.dart
+- id: theme
+  file: 0004-theme.patch
+  why: 鸿蒙首帧主题和 followSystem 默认值；避免启动先暗后亮。
+  upstream: v1.5 已有部分 followSystem 逻辑，但默认值和首帧仍按旧假设。
+  drop_when: 上游 theme_follow_system_test 和首帧行为同时满足。
+  conflict_risk: main.dart、theme_profile_store.dart、app_theme.dart
+- id: voice
+  file: 0005-voice.patch
+  why: 系统语音识别把 soundLevel 传给麦克风波形；保留 hermesServer 引擎。
+  upstream: v1.5 的系统引擎没有 onLevel，voice_settings 会降级 server 引擎。
+  drop_when: 上游 SystemSttEngine 自己接 soundLevel，且不降级 hermesServer。
+  conflict_risk: stt_engine.dart、voice_service.dart、voice_settings.dart
+- id: branding
+  file: 0006-branding.patch
+  why: Counter 名称和 HarmonyOS 文案；只改代码里的硬编码，ARB 由 branding.py 处理。
+  upstream: 上游品牌名是 Hermes Console。
+  drop_when: 不再以 Counter 交付时。
+  conflict_risk: app_header_title、lock/onboarding/settings、drawer、通知字符串
+- id: licenses
+  file: 0007-licenses.patch
+  why: 自编 libsqlite3.so 的 Public Domain 声明和第三方清单。
+  upstream: 上游没有 SQLite 声明。
+  drop_when: 不再随包分发 libsqlite3.so。
+  conflict_risk: 无
+- id: cn-search
+  file: 0008-cn-search.patch
+  why: 应用内 Web 地址栏的搜索默认改到 cn.bing.com；Google 在国内被阻断。
+  upstream: 上游默认 www.google.com；无地区开关。
+  drop_when: 上游提供可配置搜索引擎或地区默认。
+  conflict_risk: in_app_browser_policy.dart；test/browser_address_bar_test.dart

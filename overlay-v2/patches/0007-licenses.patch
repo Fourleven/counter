@@ -1,0 +1,28 @@
+diff --git a/LICENSES/SQLite.txt b/LICENSES/SQLite.txt
+new file mode 100644
+index 0000000..1b00784
+--- /dev/null
++++ b/LICENSES/SQLite.txt
+@@ -0,0 +1,5 @@
++SQLite is in the Public Domain.
++https://www.sqlite.org/copyright.html
++
++The bundled libsqlite3.so is compiled from the SQLite amalgamation
++(sqlite3.c) for aarch64-linux-ohos. No copyright claim is made.
+diff --git a/THIRD_PARTY_NOTICES.md b/THIRD_PARTY_NOTICES.md
+index 90a6198..d843c17 100644
+--- a/THIRD_PARTY_NOTICES.md
++++ b/THIRD_PARTY_NOTICES.md
+@@ -66,6 +66,12 @@ términos.
+   patrocinada ni mantenida por Nous Research ni por los autores de Hermes
+   Agent.
+ 
++## SQLite (libsqlite3.so)
++
++La app incluye `libsqlite3.so`, compilada para `aarch64-linux-ohos` a partir de
++la amalgama SQLite (`sqlite3.c`). SQLite es de dominio público:
++https://www.sqlite.org/copyright.html — ver `LICENSES/SQLite.txt`.
++
+ ## Dependencias directas (pub.dev)
+ 
+ Bibliotecas de terceros usadas por la app, con sus licencias publicadas en

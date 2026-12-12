@@ -1,0 +1,125 @@
+diff --git a/lib/core/theme/app_theme.dart b/lib/core/theme/app_theme.dart
+index 0b2581a..39d7ec1 100644
+--- a/lib/core/theme/app_theme.dart
++++ b/lib/core/theme/app_theme.dart
+@@ -1351,7 +1351,7 @@ class AppTheme {
+     // ── Console: the default, in the icon's graphite and terracotta ──
+     HermesThemePreset(
+       id: 'console',
+-      name: 'Console',
++      name: 'Counter',
+       tagline: 'graphite · terracotta',
+       brightness: Brightness.dark,
+       colors: _consolePalette,
+@@ -1364,7 +1364,7 @@ class AppTheme {
+     ),
+     HermesThemePreset(
+       id: 'console-light',
+-      name: 'Console',
++      name: 'Counter',
+       tagline: 'porcelain · terracotta',
+       brightness: Brightness.light,
+       colors: _consoleLightPalette,
+diff --git a/lib/core/theme/theme_profile_store.dart b/lib/core/theme/theme_profile_store.dart
+index 7fd45c4..bc4db2f 100644
+--- a/lib/core/theme/theme_profile_store.dart
++++ b/lib/core/theme/theme_profile_store.dart
+@@ -103,6 +103,7 @@ final class ThemeProfileStore {
+     _futureDocuments = const [];
+     _warnings = const [];
+     _hasFutureSchema = false;
++    // Sin preferencia guardada, seguir el sistema (el dueño lo esperaba así).
+     _followSystem = _prefs.getBool(followSystemKey) ?? false;
+ 
+     final storedEnvelopeSchema = _prefs.getInt(schemaVersionKey);
+diff --git a/lib/main.dart b/lib/main.dart
+index a6d7a83..318d266 100644
+--- a/lib/main.dart
++++ b/lib/main.dart
+@@ -4,10 +4,16 @@ import 'dart:io';
+ 
+ import 'package:app_links/app_links.dart';
+ import 'package:flutter/material.dart';
++import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
++import 'package:image_picker_platform_interface/src/method_channel/method_channel_image_picker.dart';
++import 'package:flutter/foundation.dart'
++    show defaultTargetPlatform, TargetPlatform;
+ import 'package:flutter/services.dart' show EventChannel, MethodChannel;
+ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+ import 'package:path_provider/path_provider.dart';
+ import 'package:shared_preferences/shared_preferences.dart';
++import 'package:sqflite/sqflite.dart' as sqflite;
++import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+ 
+ import 'core/console_agents/console_agents_directory.dart';
+ import 'core/console_agents/console_agents_hub.dart';
+@@ -337,6 +343,25 @@ Future<T?> pushNotificationOwnerRoute<T>(
+ 
+ void main() async {
+   WidgetsFlutterBinding.ensureInitialized();
++  if (defaultTargetPlatform == TargetPlatform.ohos) {
++    // En HarmonyOS el registrador puede dejar puesta la implementación de
++    // Android (Pigeon), que no llega a nuestro canal nativo: forzamos la de
++    // MethodChannel, que es la que atiende PortImagePickerPlugin.
++    ImagePickerPlatform.instance = MethodChannelImagePicker();
++    // HarmonyOS no trae el plugin nativo de sqflite. El libro de entrega de
++    // notificaciones lo usa para deduplicar/limpiar; sin fábrica, cualquier
++    // cancelApproval revienta con «databaseFactory not initialized».
++    // Si la FFI no carga en este dispositivo, se deja como estaba: el fallo
++    // queda contenido en las notificaciones y no tumba el arranque.
++    try {
++      sqfliteFfiInit();
++      final dbDir = await getApplicationDocumentsDirectory();
++      await databaseFactoryFfi.setDatabasesPath(dbDir.path);
++      sqflite.databaseFactory = databaseFactoryFfi;
++    } on Object {
++      // best-effort: sin libro local, el resto de la app sigue funcionando
++    }
++  }
+   // H8: en release, ninguna línea de log lleva URLs, IPs ni tokens.
+   installReleaseLogRedaction();
+   silenceDebugPrintInRelease(); // M5
+@@ -1697,12 +1722,20 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
+     _mascot.start();
+     themeProfileStore =
+         widget.themeProfileStore ?? ThemeProfileStore(widget.connManager.prefs);
++    // Sin tema guardado, el primer fotograma ya sigue el sistema: si no, el
++    // arranque pinta el tema oscuro por defecto y luego salta al claro.
++    final prefsForTheme = widget.connManager.prefs;
++    final hasStoredTheme =
++        (prefsForTheme.getString(ThemeProfileStore.activeProfileKey) ?? '')
++            .isNotEmpty ||
++        (prefsForTheme.getString('theme_mode') ?? '').isNotEmpty;
+     final initialThemes =
+         widget.initialThemeProfiles ??
+         ThemeProfileStoreSnapshot(
+           customProfiles: const [],
+-          activeProfileId: HermesApp.getThemeId(widget.connManager.prefs),
++          activeProfileId: HermesApp.getThemeId(prefsForTheme),
+           activeComponentProfileId: ComponentProfiles.minimal.id,
++          followSystem: !hasStoredTheme,
+         );
+     themeProfiles = ValueNotifier(initialThemes);
+     themeId = ValueNotifier(initialThemes.activeProfileId);
+@@ -1997,7 +2030,11 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
+   TurnKeepAliveController? _turnKeepAlive;
+ 
+   void _initTurnKeepAlive() {
+-    if (!Platform.isAndroid) return;
++    // 鸿蒙移植补丁：鸿蒙上用长时任务（hermes/turn_keepalive）承担同一职责，
++    // 这里把 ohos 也放进来；其余平台仍只用 Android 前台服务。
++    if (!Platform.isAndroid && defaultTargetPlatform != TargetPlatform.ohos) {
++      return;
++    }
+     final chats = widget.activeChats;
+     final notifications = widget.notifications;
+     final prefs = widget.connManager.prefs;
+@@ -3731,7 +3768,7 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
+           builder: (context, font, _) => ValueListenableBuilder<String>(
+             valueListenable: localeId,
+             builder: (context, locId, _) => MaterialApp(
+-              title: 'Console',
++              title: 'Counter',
+               debugShowCheckedModeBanner: false,
+               // Scroll con inercia (coasting) en toda la app: un flick sigue
+               // rodando y frena solo, en vez del frenazo seco de Material.

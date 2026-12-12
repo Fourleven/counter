@@ -1,0 +1,83 @@
+{
+  "de": {
+    "homeStatusLinkDown": "Live-Verbindung getrennt · {label}",
+    "@homeStatusLinkDown": {
+      "placeholders": {
+        "label": {}
+      }
+    },
+    "adkSentAwaiting": "Gesendet – warten auf Bestätigung"
+  },
+  "en": {
+    "homeStatusLinkDown": "Live link down · {label}",
+    "@homeStatusLinkDown": {
+      "placeholders": {
+        "label": {}
+      }
+    },
+    "adkSentAwaiting": "Sent — waiting for the server to confirm"
+  },
+  "es": {
+    "homeStatusLinkDown": "Enlace en vivo caído · {label}",
+    "@homeStatusLinkDown": {
+      "placeholders": {
+        "label": {}
+      }
+    },
+    "adkSentAwaiting": "Enviado: esperando confirmación del servidor"
+  },
+  "fr": {
+    "homeStatusLinkDown": "Lien temps réel coupé · {label}",
+    "@homeStatusLinkDown": {
+      "placeholders": {
+        "label": {}
+      }
+    },
+    "adkSentAwaiting": "Envoyé — en attente de confirmation"
+  },
+  "it": {
+    "homeStatusLinkDown": "Collegamento live interrotto · {label}",
+    "@homeStatusLinkDown": {
+      "placeholders": {
+        "label": {}
+      }
+    },
+    "adkSentAwaiting": "Inviato — in attesa di conferma"
+  },
+  "ja": {
+    "homeStatusLinkDown": "リアルタイム接続が切れました · {label}",
+    "@homeStatusLinkDown": {
+      "placeholders": {
+        "label": {}
+      }
+    },
+    "adkSentAwaiting": "送信済み — サーバーの確認待ち"
+  },
+  "ko": {
+    "homeStatusLinkDown": "실시간 연결 끊김 · {label}",
+    "@homeStatusLinkDown": {
+      "placeholders": {
+        "label": {}
+      }
+    },
+    "adkSentAwaiting": "전송됨 — 서버 확인 대기 중"
+  },
+  "pt": {
+    "homeStatusLinkDown": "Ligação em tempo real caiu · {label}",
+    "@homeStatusLinkDown": {
+      "placeholders": {
+        "label": {}
+      }
+    },
+    "adkSentAwaiting": "Enviado — à espera de confirmação"
+  },
+  "zh": {
+    "homeStatusLinkDown": "实时连接断开 · {label}",
+    "@homeStatusLinkDown": {
+      "placeholders": {
+        "label": {}
+      }
+    },
+    "adkSentAwaiting": "已发送，等待服务器确认"
+  }
+}

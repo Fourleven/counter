@@ -1,0 +1,5 @@
+SQLite is in the Public Domain.
+https://www.sqlite.org/copyright.html
+
+The bundled libsqlite3.so is compiled from the SQLite amalgamation
+(sqlite3.c) for aarch64-linux-ohos. No copyright claim is made.

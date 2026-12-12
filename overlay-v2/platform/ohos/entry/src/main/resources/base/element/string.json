@@ -1,0 +1,40 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "module description"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "description"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Counter"
+    },
+    {
+      "name": "perm_camera_reason",
+      "value": "扫码登录、拍摄附件时需要访问相机"
+    },
+    {
+      "name": "perm_microphone_reason",
+      "value": "语音输入与语音对话时需要访问麦克风"
+    },
+    {
+      "name": "perm_read_image_reason",
+      "value": "选择图片作为附件、读取粘贴的图片时需要访问相册"
+    },
+    {
+      "name": "perm_write_image_reason",
+      "value": "保存生成的图片到相册时需要写入权限"
+    },
+    {
+      "name": "perm_download_reason",
+      "value": "导出文件到下载目录时需要访问文件"
+    },
+    {
+      "name": "perm_pasteboard_reason",
+      "value": "粘贴时需要读取系统剪贴板"
+    }
+  ]
+}

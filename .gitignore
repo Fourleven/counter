@@ -1,0 +1,44 @@
+# Build output
+build/
+**/build/
+.dart_tool/
+**/.dart_tool/
+ohos/.hvigor/
+ohos/oh_modules/
+ohos/node_modules/
+ohos/local.properties
+ohos/entry/libs/**/libapp.so
+ohos/entry/src/main/resources/rawfile/flutter_assets/
+
+# HAP / APK artifacts
+*.hap
+*.apk
+*.app
+*.ipa
+releases/
+artifacts/
+
+# Signing and local credentials
+*.p12
+*.pfx
+*.p7b
+*.jks
+*.keystore
+*.pem
+*.key
+*.p8
+key.properties
+local.properties
+.env
+.env.*
+!.env.example
+
+# Local logs and editor state
+*.log
+.DS_Store
+.idea/
+.vscode/
+*.iml
+
+# Keep the OHOS native library we intentionally vendor
+!overlay-v2/platform/ohos/entry/libs/**/libsqlite3.so

@@ -1,0 +1,113 @@
+diff --git a/lib/core/services/voice/stt_engine.dart b/lib/core/services/voice/stt_engine.dart
+index 199db9a..57bdc4d 100644
+--- a/lib/core/services/voice/stt_engine.dart
++++ b/lib/core/services/voice/stt_engine.dart
+@@ -150,6 +150,7 @@ abstract class SystemSttRuntime {
+     required void Function(String text, bool isFinal) onResult,
+     required String? localeId,
+     required bool continuous,
++    void Function(double level)? onLevel,
+   });
+ 
+   Future<void> stop();
+@@ -213,12 +214,14 @@ class _PluginSystemSttRuntime implements SystemSttRuntime {
+     required void Function(String text, bool isFinal) onResult,
+     required String? localeId,
+     required bool continuous,
++    void Function(double level)? onLevel,
+   }) {
+     _live = this;
+     _sessionOwner = this;
+     return _speech.listen(
+       onResult: (result) =>
+           onResult(result.recognizedWords, result.finalResult),
++      onSoundLevelChange: onLevel,
+       listenOptions: SpeechListenOptions(
+         partialResults: true,
+         cancelOnError: true,
+@@ -290,9 +293,14 @@ class SystemSttEngine implements SttEngine {
+ 
+   final Duration idleSilenceTimeout;
+ 
++  /// Mic level 0..1 for the orb; the system recognizer reports it through
++  /// `onSoundLevelChange`, without this the wave stays flat.
++  final void Function(double level)? onLevel;
++
+   SystemSttEngine({
+     this.lang = 'es',
+     this.idleSilenceTimeout = kVoiceTurnIdleSilenceTimeout,
++    this.onLevel,
+     SystemSttRuntime? runtime,
+     VoiceTurnTimerFactory? timerFactory,
+   }) : _runtime = runtime ?? _PluginSystemSttRuntime(),
+@@ -564,6 +572,7 @@ class SystemSttEngine implements SttEngine {
+         if (!_isCurrent(operation)) return;
+         final effectiveLocale = _localeResolved ? _resolvedLocale : localeId;
+         await _runtime.listen(
++          onLevel: onLevel,
+           onResult: (text, isFinal) {
+             if (!_isCurrent(operation) || controller.isClosed) return;
+             if (text.trim().isNotEmpty) {
+diff --git a/lib/core/services/voice/voice_service.dart b/lib/core/services/voice/voice_service.dart
+index ea282d0..ce84455 100644
+--- a/lib/core/services/voice/voice_service.dart
++++ b/lib/core/services/voice/voice_service.dart
+@@ -2883,7 +2883,7 @@ class VoiceService {
+               microphone: () => _settings.microphone,
+             ),
+             SttEngineKind.server => _newServerEngine(),
+-            SttEngineKind.system => SystemSttEngine(lang: lang),
++            SttEngineKind.system => SystemSttEngine(lang: lang, onLevel: (v) => micLevel.value = v),
+           };
+       _sttKind = effectiveEngine;
+       _sttNativeVoice = false;
+@@ -3095,7 +3095,7 @@ class VoiceService {
+     }
+ 
+     // Motor del sistema (default).
+-    final sys = SystemSttEngine(lang: voiceLang);
++    final sys = SystemSttEngine(lang: voiceLang, onLevel: (v) => micLevel.value = v);
+     if (await sys.available()) {
+       _stt = sys;
+       _sttKind = SttEngineKind.system;
+diff --git a/lib/core/services/voice/voice_settings.dart b/lib/core/services/voice/voice_settings.dart
+index e25f406..1df0004 100644
+--- a/lib/core/services/voice/voice_settings.dart
++++ b/lib/core/services/voice/voice_settings.dart
+@@ -1,5 +1,6 @@
+ // Ajustes de voz (persistidos en SharedPreferences). La clave de ElevenLabs NO
+ // vive aquí: va en el Keystore (SecureStorage app-level) — ver VoiceService.
++import 'package:flutter/foundation.dart';
+ import 'package:shared_preferences/shared_preferences.dart';
+ 
+ import 'stt_sherpa.dart' show SherpaModelKind;
+@@ -510,11 +511,25 @@ class VoiceSettings {
+         (streamProfile == StreamingTtsProfile.openAiCompatible
+             ? legacyStreamModel ?? 'tts-1'
+             : 'tts-1');
++    var storedStt = SttEngineKind.from(prefs.getString(_kStt));
++    var storedTts = storedTtsEngine == null &&
++            voiceLanguageFor(lang).neuralVoiceId == null
++        ? TtsEngineKind.device
++        : migratedTtsEngine;
++    // 鸿蒙移植补丁：本地语音模型（sherpa/whisper/onnx 音色）在鸿蒙上没有
++    // 二进制可加载，选它们只会提示「尚未下载」。这里直接落到系统识别/系统
++    // 朗读，设置里不再卡在要下载模型的那一步。
++    if (defaultTargetPlatform == TargetPlatform.ohos) {
++      if (storedStt != SttEngineKind.server && storedStt != SttEngineKind.hermesServer) {
++        storedStt = SttEngineKind.system;
++      }
++      if (storedTts == TtsEngineKind.onnx) {
++        storedTts = TtsEngineKind.device;
++      }
++    }
+     return VoiceSettings(
+-      sttEngine: SttEngineKind.from(prefs.getString(_kStt)),
+-      ttsEngine: storedTtsEngine == null && voiceLanguageFor(lang).neuralVoiceId == null
+-          ? TtsEngineKind.device
+-          : migratedTtsEngine,
++      sttEngine: storedStt,
++      ttsEngine: storedTts,
+       autoSpeak: prefs.getBool(_kAuto) ?? false,
+       bargeInEnabled: prefs.getBool(_kBargeIn) ?? false,
+       microphone: VoiceMicrophone.from(prefs.getString(_kMicrophone)),

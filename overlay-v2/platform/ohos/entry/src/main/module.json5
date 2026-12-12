@@ -1,0 +1,79 @@
+
+{
+  "module": {
+    "name": "entry",
+    "type": "entry",
+    "description": "$string:module_desc",
+    "mainElement": "EntryAbility",
+    "deviceTypes": [
+      "phone"
+    ],
+    "deliveryWithInstall": true,
+    "installationFree": false,
+    "pages": "$profile:main_pages",
+    "abilities": [
+      {
+        "name": "EntryAbility",
+        "srcEntry": "./ets/entryability/EntryAbility.ets",
+        "description": "$string:EntryAbility_desc",
+        "icon": "$media:icon",
+        "label": "$string:EntryAbility_label",
+        "startWindowIcon": "$media:icon",
+        "startWindowBackground": "$color:start_window_background",
+        "exported": true,
+        // 长时任务：回复进行中把 App 留在后台（hermes/turn_keepalive）。
+        // 不写这一行，startBackgroundRunning 会报 9800005「bgMode is invalid」。
+        "backgroundModes": ["dataTransfer"],
+        "skills": [
+          {
+            "entities": [
+              "entity.system.home"
+            ],
+            "actions": [
+              "action.system.home"
+            ]
+          },
+          {
+            // 深链：hermes://pair?... 直接唤起 App 并预填配对信息（app_links）
+            "entities": [
+              "entity.system.browsable"
+            ],
+            "actions": [
+              "ohos.want.action.viewData"
+            ],
+            "uris": [
+              {"scheme": "hermes"}
+            ]
+          }
+        ]
+      }
+    ],
+    "requestPermissions": [
+      {"name" :  "ohos.permission.INTERNET"},
+      {"name" :  "ohos.permission.GET_NETWORK_INFO"},
+      {"name" :  "ohos.permission.GET_WIFI_INFO"},
+      {"name" :  "ohos.permission.VIBRATE"},
+      {"name" :  "ohos.permission.KEEP_BACKGROUND_RUNNING"},
+      {
+        "name": "ohos.permission.READ_PASTEBOARD",
+        "reason": "$string:perm_pasteboard_reason",
+        "usedScene": {"abilities": ["EntryAbility"], "when": "inuse"}
+      },
+      {
+        "name": "ohos.permission.CAMERA",
+        "reason": "$string:perm_camera_reason",
+        "usedScene": {"abilities": ["EntryAbility"], "when": "inuse"}
+      },
+      {
+        "name": "ohos.permission.MICROPHONE",
+        "reason": "$string:perm_microphone_reason",
+        "usedScene": {"abilities": ["EntryAbility"], "when": "inuse"}
+      },
+      {
+        "name": "ohos.permission.READ_WRITE_DOWNLOAD_DIRECTORY",
+        "reason": "$string:perm_download_reason",
+        "usedScene": {"abilities": ["EntryAbility"], "when": "inuse"}
+      }
+    ]
+  }
+}

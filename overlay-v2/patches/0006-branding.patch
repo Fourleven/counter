@@ -1,0 +1,212 @@
+diff --git a/lib/core/app_header_title.dart b/lib/core/app_header_title.dart
+index 3235e26..5fe7e6d 100644
+--- a/lib/core/app_header_title.dart
++++ b/lib/core/app_header_title.dart
+@@ -11,17 +11,23 @@ final ValueNotifier<String> headerTitleNotifier = ValueNotifier<String>(
+   kDefaultHeaderTitle,
+ );
+ 
+-const String kDefaultHeaderTitle = 'CONSOLE';
++const String kDefaultHeaderTitle = 'COUNTER';
+ const String kHeaderTitlePrefKey = 'header_title';
+ 
+ /// The default before [kDefaultHeaderTitle]. Saving an empty field stored it,
+ /// so a stored value equal to it was never the user's own title: it reads as
+ /// today's default.
+ const String _formerDefaultHeaderTitle = 'HERMES CONSOLE';
++/// El default anterior (Console) también migra al nuestro.
++const String _olderDefaultHeaderTitle = 'CONSOLE';
+ 
+ String _normalize(String? raw) {
+   final t = (raw ?? '').trim();
+-  return t.isEmpty || t == _formerDefaultHeaderTitle ? kDefaultHeaderTitle : t;
++  return t.isEmpty ||
++            t == _formerDefaultHeaderTitle ||
++            t == _olderDefaultHeaderTitle
++        ? kDefaultHeaderTitle
++        : t;
+ }
+ 
+ /// Carga el valor persistido al arrancar la app.
+diff --git a/lib/core/screens/lock_screen.dart b/lib/core/screens/lock_screen.dart
+index 64f179c..359dc74 100644
+--- a/lib/core/screens/lock_screen.dart
++++ b/lib/core/screens/lock_screen.dart
+@@ -185,7 +185,7 @@ class _LockScreenState extends State<LockScreen> {
+                     Icon(HIcons.lock_outline, size: 40, color: colors.accent),
+                     const SizedBox(height: 16),
+                     Text(
+-                      'HERMES',
++                      'COUNTER',
+                       style: TextStyle(
+                         fontSize: 18,
+                         fontWeight: FontWeight.bold,
+diff --git a/lib/core/screens/onboarding_screen.dart b/lib/core/screens/onboarding_screen.dart
+index 1c88360..ad61da1 100644
+--- a/lib/core/screens/onboarding_screen.dart
++++ b/lib/core/screens/onboarding_screen.dart
+@@ -1585,7 +1585,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
+       child: Opacity(
+         opacity: inT * (1 - out),
+         child: Text(
+-          'CONSOLE',
++          'COUNTER',
+           textAlign: TextAlign.center,
+           style: TextStyle(
+             fontSize: 13,
+diff --git a/lib/core/screens/settings_screen.dart b/lib/core/screens/settings_screen.dart
+index b92e677..3631e86 100644
+--- a/lib/core/screens/settings_screen.dart
++++ b/lib/core/screens/settings_screen.dart
+@@ -4391,7 +4391,7 @@ class _AboutCardState extends State<_AboutCard> {
+       child: _HistoryCleanupActionRow(
+         actionKey: const ValueKey('about-hermes-console'),
+         icon: HIcons.info_outline,
+-        title: 'Console',
++        title: 'Counter',
+         subtitle: Strings.of(
+           context,
+         ).setClientVersion(_version.isNotEmpty ? _version : '…'),
+diff --git a/lib/core/services/notifications/strings/notif_de.dart b/lib/core/services/notifications/strings/notif_de.dart
+index 2a8db07..7559733 100644
+--- a/lib/core/services/notifications/strings/notif_de.dart
++++ b/lib/core/services/notifications/strings/notif_de.dart
+@@ -92,7 +92,7 @@ const Map<String, String> notifDe = {
+   "readAloudPaused": "Vorlesen pausiert",
+   "tool": "Werkzeug",
+   "brand": "Hermes",
+-  "testTitle": "Console",
++  "testTitle": "Counter",
+   "livePhase": "Denkt nach",
+   "livePhase2": "Antwortet",
+   "livePhase3": "Komprimiert",
+diff --git a/lib/core/services/notifications/strings/notif_en.dart b/lib/core/services/notifications/strings/notif_en.dart
+index a28c045..54a3520 100644
+--- a/lib/core/services/notifications/strings/notif_en.dart
++++ b/lib/core/services/notifications/strings/notif_en.dart
+@@ -91,7 +91,7 @@ const Map<String, String> notifEn = {
+   "readAloudPaused": "Reading paused",
+   "tool": "tool",
+   "brand": "Hermes",
+-  "testTitle": "Console",
++  "testTitle": "Counter",
+   "livePhase": "Thinking",
+   "livePhase2": "Responding",
+   "livePhase3": "Compacting",
+diff --git a/lib/core/services/notifications/strings/notif_es.dart b/lib/core/services/notifications/strings/notif_es.dart
+index 0bcfc71..4c7cf76 100644
+--- a/lib/core/services/notifications/strings/notif_es.dart
++++ b/lib/core/services/notifications/strings/notif_es.dart
+@@ -92,7 +92,7 @@ const Map<String, String> notifEs = {
+   "readAloudPaused": "Lectura en pausa",
+   "tool": "herramienta",
+   "brand": "Hermes",
+-  "testTitle": "Console",
++  "testTitle": "Counter",
+   "livePhase": "Pensando",
+   "livePhase2": "Respondiendo",
+   "livePhase3": "Compactando",
+diff --git a/lib/core/services/notifications/strings/notif_fr.dart b/lib/core/services/notifications/strings/notif_fr.dart
+index 60bb664..3929d61 100644
+--- a/lib/core/services/notifications/strings/notif_fr.dart
++++ b/lib/core/services/notifications/strings/notif_fr.dart
+@@ -91,7 +91,7 @@ const Map<String, String> notifFr = {
+   "readAloudPaused": "Lecture en pause",
+   "tool": "outil",
+   "brand": "Hermes",
+-  "testTitle": "Console",
++  "testTitle": "Counter",
+   "livePhase": "Réflexion",
+   "livePhase2": "Réponse en cours",
+   "livePhase3": "Compactage",
+diff --git a/lib/core/services/notifications/strings/notif_it.dart b/lib/core/services/notifications/strings/notif_it.dart
+index 4da1de2..a54e2b8 100644
+--- a/lib/core/services/notifications/strings/notif_it.dart
++++ b/lib/core/services/notifications/strings/notif_it.dart
+@@ -92,7 +92,7 @@ const Map<String, String> notifIt = {
+   "readAloudPaused": "Lettura in pausa",
+   "tool": "strumento",
+   "brand": "Hermes",
+-  "testTitle": "Console",
++  "testTitle": "Counter",
+   "livePhase": "Sta pensando",
+   "livePhase2": "Sta rispondendo",
+   "livePhase3": "Compattazione",
+diff --git a/lib/core/services/notifications/strings/notif_ja.dart b/lib/core/services/notifications/strings/notif_ja.dart
+index 221173f..0096c2b 100644
+--- a/lib/core/services/notifications/strings/notif_ja.dart
++++ b/lib/core/services/notifications/strings/notif_ja.dart
+@@ -91,7 +91,7 @@ const Map<String, String> notifJa = {
+   "readAloudPaused": "読み上げを一時停止中",
+   "tool": "ツール",
+   "brand": "Hermes",
+-  "testTitle": "Console",
++  "testTitle": "Counter",
+   "livePhase": "考え中",
+   "livePhase2": "返信中",
+   "livePhase3": "コンテキストを圧縮中",
+diff --git a/lib/core/services/notifications/strings/notif_ko.dart b/lib/core/services/notifications/strings/notif_ko.dart
+index 23d4eec..6be4c1d 100644
+--- a/lib/core/services/notifications/strings/notif_ko.dart
++++ b/lib/core/services/notifications/strings/notif_ko.dart
+@@ -91,7 +91,7 @@ const Map<String, String> notifKo = {
+   "readAloudPaused": "읽기 일시 중지됨",
+   "tool": "도구",
+   "brand": "Hermes",
+-  "testTitle": "Console",
++  "testTitle": "Counter",
+   "livePhase": "생각 중",
+   "livePhase2": "응답 중",
+   "livePhase3": "컨텍스트 압축 중",
+diff --git a/lib/core/services/notifications/strings/notif_pt.dart b/lib/core/services/notifications/strings/notif_pt.dart
+index 2760a84..a1abaa5 100644
+--- a/lib/core/services/notifications/strings/notif_pt.dart
++++ b/lib/core/services/notifications/strings/notif_pt.dart
+@@ -92,7 +92,7 @@ const Map<String, String> notifPt = {
+   "readAloudPaused": "Leitura em pausa",
+   "tool": "ferramenta",
+   "brand": "Hermes",
+-  "testTitle": "Console",
++  "testTitle": "Counter",
+   "livePhase": "Pensando",
+   "livePhase2": "Respondendo",
+   "livePhase3": "Compactando",
+diff --git a/lib/core/services/notifications/strings/notif_zh.dart b/lib/core/services/notifications/strings/notif_zh.dart
+index 6b80f39..c70d333 100644
+--- a/lib/core/services/notifications/strings/notif_zh.dart
++++ b/lib/core/services/notifications/strings/notif_zh.dart
+@@ -91,7 +91,7 @@ const Map<String, String> notifZh = {
+   "readAloudPaused": "朗读已暂停",
+   "tool": "工具",
+   "brand": "Hermes",
+-  "testTitle": "Console",
++  "testTitle": "Counter",
+   "livePhase": "正在思考",
+   "livePhase2": "正在回复",
+   "livePhase3": "正在压缩",
+diff --git a/lib/core/widgets/animated_hermes_logo.dart b/lib/core/widgets/animated_hermes_logo.dart
+index e75f435..abb1955 100644
+--- a/lib/core/widgets/animated_hermes_logo.dart
++++ b/lib/core/widgets/animated_hermes_logo.dart
+@@ -145,7 +145,7 @@ class _AnimatedHermesLogoState extends State<AnimatedHermesLogo>
+     final lightSurface = theme.brightness == Brightness.light;
+ 
+     return Semantics(
+-      label: 'Console',
++      label: 'Counter',
+       image: true,
+       child: SizedBox(
+         width: widget.size,
+diff --git a/lib/core/widgets/hermes_drawer.dart b/lib/core/widgets/hermes_drawer.dart
+index cb34ac6..d2a077b 100644
+--- a/lib/core/widgets/hermes_drawer.dart
++++ b/lib/core/widgets/hermes_drawer.dart
+@@ -1030,7 +1030,7 @@ class _DrawerHeader extends StatelessWidget {
+                           key: ValueKey('drawer-header-mark'),
+                         ),
+                         Text(
+-                          'Console',
++                          'Counter',
+                           maxLines: 1,
+                           overflow: TextOverflow.ellipsis,
+                           style: TextStyle(

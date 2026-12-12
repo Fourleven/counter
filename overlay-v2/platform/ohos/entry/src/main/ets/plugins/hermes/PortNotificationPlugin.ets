@@ -1,0 +1,310 @@
+/*
+ * PortNotificationPlugin —— flutter_local_notifications 的鸿蒙原生实现
+ *
+ * 通道：dexterous.com/flutter/local_notifications（插件默认 MethodChannel）
+ * Dart 侧：我们把 ohos 归到 android 分支，所以收到的参数是 Android 那套编码。
+ *
+ * 已实现：initialize / show / cancel / cancelAll / pendingNotificationRequests /
+ *        getNotificationAppLaunchDetails / requestNotificationsPermission /
+ *        areNotificationsEnabled / createNotificationChannel 等
+ * 未实现：zonedSchedule（定时）→ 返回 unsupported，不假装成功
+ */
+import {
+  FlutterPluginBinding,
+  MethodCall,
+  MethodChannel,
+  MethodResult,
+  BinaryMessenger,
+  StandardMethodCodec
+} from '@ohos/flutter_ohos';
+import { bundleManager, common, wantAgent } from '@kit.AbilityKit';
+import { notificationManager } from '@kit.NotificationKit';
+import { hlog, herr } from './Hlog';
+import { BasePlugin, HermesHost } from './HermesNativePlugins';
+
+const NOTIFICATION_ID_BASE: number = 100000;
+// 包名跟着 AppScope/app.json5 走，别写死：换包名时这里不用再改。
+function selfBundle(): string {
+  try {
+    return bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).name;
+  } catch (e) {
+    return '';
+  }
+}
+
+interface PortChannel {
+  id: string;
+  name: string;
+  description: string;
+  importance: number;
+}
+
+export class PortNotificationPlugin extends BasePlugin {
+  private enabledRequested: boolean = false;
+  private channels: PortChannel[] = [];
+  private slotsAdded: boolean = false;
+
+  channelName(): string {
+    return 'dexterous.com/flutter/local_notifications';
+  }
+
+  className(): string {
+    return 'PortNotificationPlugin';
+  }
+
+  onAttachedToEngine(binding: FlutterPluginBinding): void {
+    this.appContext = binding.getApplicationContext();
+    const messenger: BinaryMessenger = binding.getBinaryMessenger();
+    this.channel = new MethodChannel(messenger, this.channelName(), StandardMethodCodec.INSTANCE);
+    this.channel.setMethodCallHandler(this);
+    hlog(this.className() + ' attached');
+  }
+
+  handle(call: MethodCall, result: MethodResult): void {
+    hlog('local_notifications.' + call.method);
+    try {
+      switch (call.method) {
+        case 'initialize':
+        case 'requestNotificationsPermission':
+          this.requestEnable();
+          result.success(true);
+          break;
+        case 'show':
+          this.show(call, result);
+          break;
+        case 'cancel':
+          this.cancelOne(call, result);
+          break;
+        case 'cancelAll':
+          notificationManager.cancelAll()
+            .then(() => result.success(null))
+            .catch((e: Object) => result.success(null));
+          break;
+        case 'pendingNotificationRequests':
+          result.success([]);
+          break;
+        case 'getNotificationAppLaunchDetails':
+          result.success({ 'didNotificationLaunchApp': false });
+          break;
+        case 'areNotificationsEnabled':
+          this.areEnabled(result);
+          break;
+        case 'createNotificationChannel':
+          this.createChannel(call, result);
+          break;
+        case 'getNotificationChannels':
+          this.listChannels(result);
+          break;
+        case 'deleteNotificationChannel':
+        case 'deleteNotificationChannelGroup':
+        case 'startForegroundService':
+        case 'stopForegroundService':
+        case 'periodicallyShow':
+        case 'periodicallyShowWithDuration':
+        case 'requestExactAlarmsPermission':
+        case 'requestFullScreenIntentPermission':
+        case 'canScheduleExactNotifications':
+          result.success(true);
+          break;
+        case 'zonedSchedule':
+          herr('zonedSchedule 未实现（需 reminderAgent）');
+          result.error('unsupported', 'zonedSchedule not implemented on ohos', null);
+          break;
+        default:
+          hlog('unhandled notification method ' + call.method);
+          result.success(null);
+          break;
+      }
+    } catch (e) {
+      herr('notification ' + call.method + ' failed: ' + JSON.stringify(e));
+      result.error('notification_failed', String(e), null);
+    }
+  }
+
+  private createChannel(call: MethodCall, result: MethodResult): void {
+    try {
+      const id: string = call.argument('id') as string;
+      const name: string = call.argument('name') as string;
+      const description: string = call.argument('description') as string;
+      const importance: number = call.argument('importance') as number;
+      if (id != null && id.length > 0) {
+        const existing = this.channels.findIndex((c: PortChannel) => c.id === id);
+        const ch: PortChannel = {
+          id: id,
+          name: name == null ? id : name,
+          description: description == null ? '' : description,
+          importance: importance == null ? 4 : importance
+        };
+        if (existing >= 0) {
+          this.channels[existing] = ch;
+        } else {
+          this.channels.push(ch);
+        }
+      }
+      this.ensureSlot();
+      hlog('createChannel id=' + id + ' total=' + this.channels.length);
+    } catch (e) {
+      herr('createNotificationChannel failed: ' + JSON.stringify(e));
+    }
+    result.success(null);
+  }
+
+  private ensureSlot(): void {
+    if (this.slotsAdded) {
+      return;
+    }
+    this.slotsAdded = true;
+    notificationManager.addSlot(notificationManager.SlotType.SOCIAL_COMMUNICATION)
+      .then(() => hlog('slot added SOCIAL_COMMUNICATION'))
+      .catch((e: Object) => herr('addSlot failed: ' + JSON.stringify(e)));
+  }
+
+  private listChannels(result: MethodResult): void {
+    const out: Array<Map<string, Object>> = [];
+    for (const c of this.channels) {
+      const m: Map<string, Object> = new Map<string, Object>();
+      m.set('id', c.id);
+      m.set('name', c.name);
+      m.set('description', c.description);
+      m.set('groupId', '');
+      m.set('showBadge', true);
+      m.set('importance', c.importance as Object);
+      // Dart 侧会直接读这些字段构造对象：少一个就抛异常 → 整张列表作废
+      m.set('playSound', true);
+      m.set('enableLights', false);
+      m.set('enableVibration', true);
+      m.set('ledColor', 0);
+      m.set('audioAttributesUsage', 0);
+      out.push(m);
+    }
+    hlog('listChannels count=' + out.length);
+    result.success(out);
+  }
+
+  private ctx(): common.UIAbilityContext | null {
+    return HermesHost.abilityContext;
+  }
+
+  private requestEnable(): void {
+    const ctx = this.ctx();
+    if (ctx == null || this.enabledRequested) {
+      return;
+    }
+    this.enabledRequested = true;
+    notificationManager.requestEnableNotification(ctx)
+      .then(() => hlog('requestEnableNotification ok'))
+      .catch((e: Object) => herr('requestEnableNotification failed: ' + JSON.stringify(e)));
+  }
+
+  private areEnabled(result: MethodResult): void {
+    const ctx = this.ctx();
+    if (ctx == null) {
+      result.success(true);
+      return;
+    }
+    try {
+      result.success(notificationManager.isNotificationEnabledSync());
+    } catch (e) {
+      herr('isNotificationEnabled failed: ' + JSON.stringify(e));
+      result.success(true);
+    }
+  }
+
+  private show(call: MethodCall, result: MethodResult): void {
+    let id: number = 0;
+    let title: string = '';
+    let body: string = '';
+    let payload: string = '';
+    try {
+      id = call.argument('id') as number;
+      title = (call.argument('title') as string) === null ? '' : call.argument('title') as string;
+      body = (call.argument('body') as string) === null ? '' : call.argument('body') as string;
+      payload = (call.argument('payload') as string) === null ? '' : call.argument('payload') as string;
+    } catch (e) {
+      herr('show args parse failed: ' + JSON.stringify(e));
+    }
+    if (id === 0 && call.argument('id') == null) {
+      id = 1;
+    }
+    const notifId = NOTIFICATION_ID_BASE + (Math.abs(Math.floor(id)) % 100000);
+    this.publish(notifId, title, body, payload)
+      .then(() => result.success(null))
+      .catch((e: Object) => {
+        herr('show failed: ' + JSON.stringify(e));
+        result.error('show_failed', String(e), null);
+      });
+  }
+
+  private async publish(notifId: number, title: string, body: string, payload: string): Promise<void> {
+    const ctx = this.ctx();
+    if (ctx == null) {
+      throw new Error('no ability context');
+    }
+    this.requestEnable();
+    const request: notificationManager.NotificationRequest = {
+      id: notifId,
+      notificationSlotType: notificationManager.SlotType.SOCIAL_COMMUNICATION,
+      tapDismissed: true,
+      showDeliveryTime: true,
+      deliveryTime: Math.floor(Date.now() / 1000) * 1000,
+      content: {
+        notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
+        normal: {
+          title: title.length > 0 ? title : 'Hermes',
+          text: body,
+          additionalText: ''
+        }
+      }
+    };
+    const agent = await this.buildWantAgent(payload, notifId);
+    if (agent != null) {
+      request.wantAgent = agent;
+    }
+    await notificationManager.publish(request);
+    hlog('published id=' + notifId + ' title_len=' + title.length + ' body_len=' + body.length);
+  }
+
+  private async buildWantAgent(payload: string, notifId: number): Promise<object | null> {
+    try {
+      const info: wantAgent.WantAgentInfo = {
+        wants: [
+          {
+            bundleName: selfBundle(),
+            abilityName: 'EntryAbility',
+            parameters: {
+              'hermes_notification_payload': payload,
+              'hermes_notification_id': notifId
+            }
+          }
+        ],
+        actionType: wantAgent.OperationType.START_ABILITY,
+        requestCode: notifId % 100000,
+        wantAgentFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
+      };
+      return await wantAgent.getWantAgent(info);
+    } catch (e) {
+      herr('wantAgent failed: ' + JSON.stringify(e));
+      return null;
+    }
+  }
+
+  private cancelOne(call: MethodCall, result: MethodResult): void {
+    try {
+      hlog('cancel id=' + String(call.argument('id')));
+    } catch (e) {
+    }
+    let id: number = 0;
+    try {
+      const raw: number = call.argument('id') as number;
+      if (raw != null) {
+        id = raw;
+      }
+    } catch (e) {
+      id = 0;
+    }
+    const notifId = NOTIFICATION_ID_BASE + (Math.abs(Math.floor(id)) % 100000);
+    notificationManager.cancel(notifId)
+      .then(() => result.success(null))
+      .catch((e: Object) => result.success(null));
+  }
+}

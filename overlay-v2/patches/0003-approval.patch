@@ -1,0 +1,38 @@
+diff --git a/lib/core/widgets/chat_approval_dock.dart b/lib/core/widgets/chat_approval_dock.dart
+index 70feb51..97b7988 100644
+--- a/lib/core/widgets/chat_approval_dock.dart
++++ b/lib/core/widgets/chat_approval_dock.dart
+@@ -101,8 +101,19 @@ class _ChatApprovalDockState extends State<ChatApprovalDock> {
+         if (!current() || confirmed != true) return;
+       }
+       if (!current() || choice == 'always' && !widget.allowAlways) return;
+-      final result = await widget.onChoice(ApprovalSubmission(target, choice));
+-      if (!current()) return;
++      // One silent retry: over a relayed link the socket can be closing
++      // exactly when the answer is sent, and a fresh attempt goes through
++      // the reconnected transport instead of asking the owner to tap again.
++      var result = ApprovalSendResult.error;
++      for (var attempt = 0; attempt < 2; attempt++) {
++        result = await widget.onChoice(ApprovalSubmission(target, choice));
++        if (!current()) return;
++        if (result != ApprovalSendResult.error) break;
++        if (attempt == 0) {
++          await Future<void>.delayed(const Duration(milliseconds: 1200));
++          if (!current()) return;
++        }
++      }
+       // The answer to the decision: granted, denied, or it did not arrive.
+       switch (result) {
+         case ApprovalSendResult.accepted:
+@@ -355,8 +366,10 @@ class _ChatApprovalDockState extends State<ChatApprovalDock> {
+                 Semantics(
+                   liveRegion: disabled || _failed,
+                   child: Text(
+-                    disabled
++                    _busy
+                         ? s.adkSending
++                        : _sent
++                        ? s.adkSentAwaiting
+                         : _failed
+                         ? s.adkSendError
+                         : tool.isNotEmpty && tool != description
