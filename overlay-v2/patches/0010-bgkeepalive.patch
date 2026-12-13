@@ -1,0 +1,98 @@
+diff --git a/lib/core/screens/notification_settings_screen.dart b/lib/core/screens/notification_settings_screen.dart
+index e303575..89b6204 100644
+--- a/lib/core/screens/notification_settings_screen.dart
++++ b/lib/core/screens/notification_settings_screen.dart
+@@ -17,6 +17,7 @@ import '../services/notifications/cron_notice_policy.dart';
+ import '../services/notifications/followed_reply.dart';
+ import '../services/notifications/notification_service.dart';
+ import '../services/notifications/rich_notifications.dart';
++import '../services/ohos_image_pick.dart' show isOhosPlatform;
+ import '../theme/app_theme.dart';
+ import '../widgets/battery_optimization_row.dart';
+ import '../widgets/hermes_app_bar.dart';
+@@ -172,8 +173,10 @@ class _NotificationSettingsScreenState
+                     _stopActionSwitch(colors, notif, s),
+                     _foregroundSwitch(colors, notif, s),
+                     _hideContentSwitch(colors, notif, s),
+-                    if (Platform.isAndroid) _keepAliveSwitch(colors, notif, s),
+-                    if (Platform.isAndroid) _listenerSwitch(colors, notif, s),
++                    if (Platform.isAndroid || isOhosPlatform)
++                      _keepAliveSwitch(colors, notif, s),
++                    if (Platform.isAndroid || isOhosPlatform)
++                      _listenerSwitch(colors, notif, s),
+                     if (Platform.isAndroid) _liveUpdatesRow(s),
+                     // M6: si Android puede frenar la app en segundo plano.
+                     if (Platform.isAndroid)
+
+diff --git a/lib/core/services/active_chat_service.dart b/lib/core/services/active_chat_service.dart
+index 54cf329..8765b39 100644
+--- a/lib/core/services/active_chat_service.dart
++++ b/lib/core/services/active_chat_service.dart
+@@ -18317,31 +18386,46 @@ class ActiveChat with WidgetsBindingObserver {
+     if (manualOwnershipProbe) {
+       _ownershipMutationAdmission =
+           _OwnershipMutationAdmission.manualProbeInFlight;
+       _emit(ActiveChatEvent.sessionInfo);
+     }
+-    Future<bool> submit() => _send(
+-      previewAdmission: previewAdmission,
+-      fullText: fullText,
+-      model: model,
+-      history: history,
+-      profile: profile,
+-      serverSessionId: serverSessionId,
+-      nativeAttachments: nativeAttachments,
+-      desktopText: desktopText,
+-      voicePlaybackInterrupted: voicePlaybackInterrupted,
+-      clientSurface: clientSurface,
+-      queued: queued,
+-      steer: steer,
+-      truncateBeforeUserOrdinal: truncateBeforeUserOrdinal,
+-      delivery: delivery,
+-      sessionConfig: sessionConfig,
+-      allowTransportFallbackOverride: allowTransportFallbackOverride,
+-      beforeDesktopPromptSubmit: beforeDesktopPromptSubmit,
+-      capturedLifecycle: transcriptLifecycle,
+-      transcriptOperation: transcriptOperation,
+-    );
++    Future<bool> submit() async {
++      // A notification tap / return from background can make the composer
++      // usable before its session has been re-bound. Sending in that window
++      // is rejected locally (the gateway never sees it), which is the
++      // "first send fails, second works" report. Let the foreground resume
++      // reconciliation settle first, then submit once.
++      if (_returnBindPending || _resumeTransportPending) {
++        try {
++          await reconcileAfterResume();
++        } catch (_) {
++          // Fall through to the normal send; its own error path reports if
++          // the transport still is not ready.
++        }
++      }
++      return _send(
++        previewAdmission: previewAdmission,
++        fullText: fullText,
++        model: model,
++        history: history,
++        profile: profile,
++        serverSessionId: serverSessionId,
++        nativeAttachments: nativeAttachments,
++        desktopText: desktopText,
++        voicePlaybackInterrupted: voicePlaybackInterrupted,
++        clientSurface: clientSurface,
++        queued: queued,
++        steer: steer,
++        truncateBeforeUserOrdinal: truncateBeforeUserOrdinal,
++        delivery: delivery,
++        sessionConfig: sessionConfig,
++        allowTransportFallbackOverride: allowTransportFallbackOverride,
++        beforeDesktopPromptSubmit: beforeDesktopPromptSubmit,
++        capturedLifecycle: transcriptLifecycle,
++        transcriptOperation: transcriptOperation,
++      );
++    }
+     final attempt = delivery == null
+         ? submit()
+         : _submitDeliveryOnce(delivery, submit);
+     return manualOwnershipProbe
+         ? _settleManualOwnershipProbe(attempt)
