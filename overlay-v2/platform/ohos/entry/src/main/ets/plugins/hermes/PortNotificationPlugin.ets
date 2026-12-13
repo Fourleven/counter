@@ -43,6 +43,41 @@ export class PortNotificationPlugin extends BasePlugin {
   private enabledRequested: boolean = false;
   private channels: PortChannel[] = [];
   private slotsAdded: boolean = false;
+  /// EntryAbility hands a tapped notification here. A pending payload is also
+  /// returned by getNotificationAppLaunchDetails for a cold launch.
+  static pendingPayload: string = '';
+  static pendingId: number = 1;
+  static pending: boolean = false;
+  static active: PortNotificationPlugin | null = null;
+
+  static handleTap(payload: string, id: number): void {
+    PortNotificationPlugin.pendingPayload = payload == null ? '' : payload;
+    PortNotificationPlugin.pendingId = id;
+    PortNotificationPlugin.pending = true;
+    const plugin = PortNotificationPlugin.active;
+    if (plugin != null) {
+      plugin.emitTap(PortNotificationPlugin.pendingPayload, id);
+    }
+  }
+
+  private emitTap(payload: string, id: number): void {
+    if (this.channel == null) {
+      return;
+    }
+    const args: Map<string, Object> = new Map<string, Object>();
+    args.set('notificationId', id as Object);
+    args.set('actionId', '');
+    args.set('input', '');
+    args.set('payload', payload);
+    // NotificationResponseType.selectedNotification == 0
+    args.set('notificationResponseType', 0 as Object);
+    try {
+      this.channel.invokeMethod('didReceiveNotificationResponse', args);
+      hlog('notification tap emitted id=' + id);
+    } catch (e) {
+      herr('notification tap emit failed: ' + JSON.stringify(e));
+    }
+  }
 
   channelName(): string {
     return 'dexterous.com/flutter/local_notifications';
@@ -57,7 +92,15 @@ export class PortNotificationPlugin extends BasePlugin {
     const messenger: BinaryMessenger = binding.getBinaryMessenger();
     this.channel = new MethodChannel(messenger, this.channelName(), StandardMethodCodec.INSTANCE);
     this.channel.setMethodCallHandler(this);
+    PortNotificationPlugin.active = this;
     hlog(this.className() + ' attached');
+  }
+
+  onDetachedFromEngine(binding: FlutterPluginBinding): void {
+    if (PortNotificationPlugin.active === this) {
+      PortNotificationPlugin.active = null;
+    }
+    super.onDetachedFromEngine(binding);
   }
 
   handle(call: MethodCall, result: MethodResult): void {
@@ -83,9 +126,26 @@ export class PortNotificationPlugin extends BasePlugin {
         case 'pendingNotificationRequests':
           result.success([]);
           break;
-        case 'getNotificationAppLaunchDetails':
-          result.success({ 'didNotificationLaunchApp': false });
+        case 'getNotificationAppLaunchDetails': {
+          const payload = PortNotificationPlugin.pendingPayload;
+          const id = PortNotificationPlugin.pendingId;
+          const launched = PortNotificationPlugin.pending;
+          PortNotificationPlugin.pendingPayload = '';
+          PortNotificationPlugin.pending = false;
+          const response: Map<string, Object> = new Map<string, Object>();
+          response.set('notificationId', id as Object);
+          response.set('actionId', '');
+          response.set('input', '');
+          response.set('payload', payload);
+          response.set('notificationResponseType', 0 as Object);
+          const details: Map<string, Object> = new Map<string, Object>();
+          details.set('notificationLaunchedApp', launched as Object);
+          if (launched) {
+            details.set('notificationResponse', response);
+          }
+          result.success(details);
           break;
+        }
         case 'areNotificationsEnabled':
           this.areEnabled(result);
           break;

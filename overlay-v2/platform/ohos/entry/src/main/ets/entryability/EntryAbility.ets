@@ -18,6 +18,7 @@ import {
 } from '../plugins/hermes/HermesNativePlugins';
 import { PortImagePickerPlugin, PortFilePickerPlugin } from '../plugins/hermes/PortMediaPlugins';
 import { PortNotificationPlugin } from '../plugins/hermes/PortNotificationPlugin';
+import { PortForegroundTaskPlugin } from '../plugins/hermes/PortForegroundTaskPlugin';
 import { PortSharePlugin } from '../plugins/hermes/PortSharePlugin';
 import { PortSaveToDevicePlugin } from '../plugins/hermes/PortSaveToDevicePlugin';
 import { PortGalPlugin } from '../plugins/hermes/PortGalPlugin';
@@ -43,6 +44,7 @@ export default class EntryAbility extends FlutterAbility {
     }
     super.onCreate(want, launchParam);
     this.consumeShareWant(want);
+    this.consumeNotificationWant(want);
     this.ensurePasteboardPermission();
   }
 
@@ -93,6 +95,25 @@ export default class EntryAbility extends FlutterAbility {
     }
     super.onNewWant(want, launchParam);
     this.consumeShareWant(want);
+    this.consumeNotificationWant(want);
+  }
+
+  /// A tapped local notification starts EntryAbility with the payload that
+  /// PortNotificationPlugin put in its WantAgent. Hand it back to the plugin
+  /// so flutter_local_notifications can fire onDidReceiveNotificationResponse.
+  private consumeNotificationWant(want: Want): void {
+    if (want == null || want.parameters == null) return;
+    const params = want.parameters;
+    const payload = params['hermes_notification_payload'] as string;
+    if (payload == null) return;
+    let id: number = 1;
+    try {
+      const raw = params['hermes_notification_id'] as number;
+      if (raw != null) id = Number(raw);
+    } catch (e) {
+      id = 1;
+    }
+    PortNotificationPlugin.handleTap(payload, id);
   }
 
   /// 别的应用「分享到」本应用：把文本与文件收进收件箱，交给 Dart 侧
@@ -209,6 +230,7 @@ export default class EntryAbility extends FlutterAbility {
     flutterEngine.getPlugins()?.add(new PortImagePickerPlugin());
     flutterEngine.getPlugins()?.add(new PortFilePickerPlugin());
     flutterEngine.getPlugins()?.add(new PortNotificationPlugin());
+    flutterEngine.getPlugins()?.add(new PortForegroundTaskPlugin());
     flutterEngine.getPlugins()?.add(new PortSharePlugin());
     flutterEngine.getPlugins()?.add(new PortSaveToDevicePlugin());
     flutterEngine.getPlugins()?.add(new PortGalPlugin());
