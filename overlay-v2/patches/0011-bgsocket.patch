@@ -1,0 +1,127 @@
+diff --git a/lib/core/services/active_chat_service.dart b/lib/core/services/active_chat_service.dart
+index 8765b39..0a78eb1 100644
+--- a/lib/core/services/active_chat_service.dart
++++ b/lib/core/services/active_chat_service.dart
+@@ -8,6 +8,7 @@ import 'chat_stream_trace.dart';
+ import 'busy_input_mode.dart';
+ import 'connection_request_gateway.dart';
+ import 'notifications/notification_strings.dart' show resolveNotificationLang;
++import 'ohos_image_pick.dart' show isOhosPlatform;
+ import 'transcript_rehydrate_cost.dart';
+ import '../models/message_reaction.dart';
+ import 'message_reaction_prefs.dart';
+@@ -11022,6 +11023,7 @@ class ActiveChat with WidgetsBindingObserver {
+     BusyInputModeCache? busyInputModes,
+     LocalConversationLifecycle? localConversationLifecycle,
+     bool attachDesktopRuntimeOnLoad = false,
++    bool Function()? keepSocketInBackground,
+     @visibleForTesting bool allowUnownedDesktopSnapshotForTesting = false,
+     Future<bool> Function()? turnIdempotencyCapability,
+     List<SteerProjection> initialSteerProjections = const [],
+@@ -11052,6 +11054,7 @@ class ActiveChat with WidgetsBindingObserver {
+       Duration(seconds: 15),
+     ],
+   }) : _busyInputModes = busyInputModes ?? BusyInputModeCache(),
++       _keepSocketInBackground = keepSocketInBackground,
+        logicalSessionId = logicalSessionId ?? sessionId,
+        assert(
+          transcriptPageSizeForTesting > 0 &&
+@@ -11157,6 +11160,17 @@ class ActiveChat with WidgetsBindingObserver {
+   bool _resumeTransportPending = false;
+   Timer? _backgroundTransportTimer;
+   bool _resumeAfterRuntimeRelease = false;
++  bool _ohosBackgroundSocketKept = false;
++
++  /// On OHOS the foreground-task bridge keeps the process and its notification,
++  /// but there is no separate background Dart isolate. Parking the chat socket
++  /// after the grace period therefore leaves the app alive with no delivery.
++  /// When the user explicitly enables the background listener, keep the socket
++  /// instead of parking it.
++  final bool Function()? _keepSocketInBackground;
++
++  bool _backgroundListenerKeepsSocket() =>
++      _keepSocketInBackground?.call() ?? false;
+ 
+   /// Background delivery belongs to push. Fence recovery before parking the
+   /// socket so pending RPC failures cannot start a new dial behind the app.
+@@ -11181,8 +11195,18 @@ class ActiveChat with WidgetsBindingObserver {
+       // A suspended RPC may finish later; its generation can no longer bind.
+       // Resume must not wait for that retired viewer flight to settle.
+       _desktopAutomaticReattach = null;
+-      if (gateway is TuiGatewayClient) gateway.suspendBackgroundReconnects();
+-      _followKeepAliveHold(gateway);
++      final keepSocketForBackgroundListener = _backgroundListenerKeepsSocket();
++      _ohosBackgroundSocketKept = keepSocketForBackgroundListener;
++      if (!keepSocketForBackgroundListener) {
++        if (gateway is TuiGatewayClient) gateway.suspendBackgroundReconnects();
++        _followKeepAliveHold(gateway);
++      }
++      if (keepSocketForBackgroundListener) {
++        // The user explicitly asked for background listening. Keep the live
++        // chat socket instead of following the Android push-oriented parking
++        // policy; otherwise the process survives but no message can arrive.
++        return;
++      }
+       void parkAfterGrace() {
+         _backgroundTransportTimer = null;
+         if (_disposed || _transportForeground) return;
+@@ -11208,7 +11232,12 @@ class ActiveChat with WidgetsBindingObserver {
+       _backgroundTransportTimer ??=
+           Timer(chatTransportBackgroundGrace, parkAfterGrace);
+     } else if (lifecycle == AppLifecycleState.resumed) {
+-      _unparkForForegroundResume(scheduleReconcile: true);
++      final forceReconcile = _ohosBackgroundSocketKept;
++      _ohosBackgroundSocketKept = false;
++      _unparkForForegroundResume(
++        scheduleReconcile: true,
++        forceReconcile: forceReconcile,
++      );
+     }
+   }
+ 
+@@ -11216,7 +11245,13 @@ class ActiveChat with WidgetsBindingObserver {
+   /// [ActiveChatService.prepareForegroundResume] (CHAT-01), [scheduleReconcile]
+   /// is `false` so [ActiveChatService.reconcileAfterResume] drives the
+   /// prioritized, staggered queue instead of firing every chat in parallel.
+-  void _unparkForForegroundResume({required bool scheduleReconcile}) {
++  /// [forceReconcile] is used when OHOS kept the socket alive through the
++  /// background grace period; the socket did not reconnect, so a durable
++  /// transcript refresh is still required to surface turns created while away.
++  void _unparkForForegroundResume({
++    required bool scheduleReconcile,
++    bool forceReconcile = false,
++  }) {
+     if (_disposed || _transportForeground) return;
+     _transportForeground = true;
+     _backgroundLostRuntime = null;
+@@ -11226,7 +11261,7 @@ class ActiveChat with WidgetsBindingObserver {
+     final gateway = _desktopGateway;
+     if (gateway is TuiGatewayClient) gateway.setBackgroundParked(false);
+     // Keep the old cancellation signal completed until its flights settle.
+-    if (_resumeTransportPending) {
++    if (_resumeTransportPending || forceReconcile) {
+       _returnBindPending = true;
+       if (scheduleReconcile) {
+         unawaited(reconcileAfterResume().catchError((Object _) => false));
+@@ -38059,6 +38094,13 @@ class ActiveChatService {
+   /// Prefs para registrar runs en RunRegistry cuando se inician desde el chat.
+   /// Si es null (p.ej. en tests), el registro se omite sin efecto secundario.
+   final SharedPreferences? _prefs;
++
++  bool _ohosBackgroundListenerEnabled() {
++    if (!isOhosPlatform) return false;
++    return _prefs?.getBool(NotificationService.backgroundListenPreferenceKey) ??
++        false;
++  }
++
+   final CancelledTurnTombstoneStore? _cancelledTurnStore;
+   final CompressionRestoreStore _compressionRestoreStore;
+   final bool _attachDesktopRuntimeOnLoadByDefault;
+@@ -39500,6 +39542,7 @@ class ActiveChatService {
+       modelCatalogCache: modelCatalogCache,
+       attachDesktopRuntimeOnLoad:
+           attachDesktopRuntimeOnLoad ?? _attachDesktopRuntimeOnLoadByDefault,
++      keepSocketInBackground: _ohosBackgroundListenerEnabled,
+       allowUnownedDesktopSnapshotForTesting:
+           allowUnownedDesktopSnapshotForTesting,
+       turnIdempotencyCapability: turnIdempotencyCapability,
