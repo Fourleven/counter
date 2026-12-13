@@ -1,0 +1,46 @@
+diff --git a/lib/core/screens/chat_screen.dart b/lib/core/screens/chat_screen.dart
+index 72d845e..e31c006 100644
+--- a/lib/core/screens/chat_screen.dart
++++ b/lib/core/screens/chat_screen.dart
+@@ -2566,6 +2566,9 @@ class _ChatScreenState extends State<ChatScreen>
+     Duration(seconds: 2),
+     Duration(seconds: 4),
+     Duration(seconds: 8),
++    // A cold start may resume the socket before the transcript route is ready;
++    // keep one longer attempt instead of leaving the skeleton forever.
++    Duration(seconds: 16),
+   ];
+   int _silentLoadRetries = 0;
+   Timer? _silentLoadRetryTimer;
+@@ -27624,6 +27627,13 @@ _parseUserContentMarkers(String raw) {
+         imagePath: historyReference == null ? indexedPath ?? legacyPath : null,
+       ),
+     );
++    // Do not swallow a marker unless we have a renderable source for it. A
++    // marker with no history reference and no local image used to reach this
++    // point as a card with no payload; keeping the marker is the safe fallback
++    // (the user sees the filename instead of an empty bubble).
++    if (historyReference == null && indexedPath == null && legacyPath == null) {
++      rest.add(line);
++    }
+     markerIndex++;
+   }
+   if (parsedAttachments.isEmpty) {
+diff --git a/lib/core/services/active_chat_service.dart b/lib/core/services/active_chat_service.dart
+index 85b76b0..4e6ac81 100644
+--- a/lib/core/services/active_chat_service.dart
++++ b/lib/core/services/active_chat_service.dart
+@@ -38096,8 +38096,11 @@ class ActiveChatService {
+ 
+   bool _ohosBackgroundListenerEnabled() {
+     if (!isOhosPlatform) return false;
+-    return _prefs?.getBool(NotificationService.backgroundListenPreferenceKey) ??
+-        false;
++    // On OHOS there is no separate chat transport once the UI isolate parks.
++    // Keep the active socket for the switch-on case; once an engine survives
++    // the background transition, this is safer than dropping the socket before
++    // the optional notification listener has had a chance to attach.
++    return true;
+   }
+ 
+   final CancelledTurnTombstoneStore? _cancelledTurnStore;

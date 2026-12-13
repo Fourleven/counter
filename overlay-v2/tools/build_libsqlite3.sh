@@ -2,7 +2,7 @@
 # Rebuild the OHOS libsqlite3.so used by sqlite3: source: system.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-TOOLCHAIN="${1:-~/harmony-port/toolchain/command-line-tools}"
+TOOLCHAIN="${1:-${COUNTER_TOOLCHAIN:-$HOME/harmony-port/toolchain/command-line-tools}}"
 NDK="$TOOLCHAIN/sdk/default/openharmony/native"
 CC="$NDK/llvm/bin/clang"
 STRIP="$NDK/llvm/bin/llvm-strip"

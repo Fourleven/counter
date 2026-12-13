@@ -42,3 +42,7 @@ local.properties
 
 # Keep the OHOS native library we intentionally vendor
 !overlay-v2/platform/ohos/entry/libs/**/libsqlite3.so
+
+# Python
+__pycache__/
+*.pyc

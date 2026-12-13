@@ -12,8 +12,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 OVERLAY = HERE.parent
 PATCHES = OVERLAY / 'patches'
-DEFAULT_FLUTTER = Path('~/harmony-port/toolchain/flutter-ohos-3.47.9/bin/flutter')
-DEFAULT_SDK = Path('~/harmony-port/toolchain/command-line-tools/sdk')
+DEFAULT_FLUTTER = Path(os.environ.get(
+    'COUNTER_FLUTTER',
+    Path.home() / 'harmony-port/toolchain/flutter-ohos-3.47.9/bin/flutter',
+))
+DEFAULT_SDK = Path(os.environ.get(
+    'COUNTER_SDK',
+    Path.home() / 'harmony-port/toolchain/command-line-tools/sdk',
+))
 
 
 def run(cmd: list[str], cwd: Path, env: dict[str, str] | None = None, check: bool = True) -> subprocess.CompletedProcess:

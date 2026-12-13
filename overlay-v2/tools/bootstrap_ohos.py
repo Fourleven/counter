@@ -14,8 +14,14 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-DEFAULT_FLUTTER = Path('~/harmony-port/toolchain/flutter-ohos-3.47.9/bin/flutter')
-DEFAULT_SDK = Path('~/harmony-port/toolchain/command-line-tools/sdk')
+DEFAULT_FLUTTER = Path(os.environ.get(
+    'COUNTER_FLUTTER',
+    Path.home() / 'harmony-port/toolchain/flutter-ohos-3.47.9/bin/flutter',
+))
+DEFAULT_SDK = Path(os.environ.get(
+    'COUNTER_SDK',
+    Path.home() / 'harmony-port/toolchain/command-line-tools/sdk',
+))
 PLATFORM = Path(__file__).resolve().parent.parent / 'platform' / 'ohos'
 
 
