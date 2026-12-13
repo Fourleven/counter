@@ -1,0 +1,108 @@
+diff --git a/lib/core/screens/chat_screen.dart b/lib/core/screens/chat_screen.dart
+index 98a48ad..72d845e 100644
+--- a/lib/core/screens/chat_screen.dart
++++ b/lib/core/screens/chat_screen.dart
+@@ -27590,21 +27590,30 @@ _parseUserContentMarkers(String raw) {
+ 
+   final markerRe = RegExp(r'^\[📎 (.+?)\]$');
+   final parsedAttachments = <_ParsedAttachment>[];
+-  var markerCount = 0;
+-  while (markerCount < lines.length) {
+-    final marker = markerRe.firstMatch(lines[markerCount].trim());
+-    if (marker == null) break;
++  final rest = <String>[];
++  var markerIndex = 0;
++  // The server may put an image hint, a `[screenshot]` line or the user's
++  // caption before the attachment markers. Scan every line instead of
++  // requiring the markers to be the first contiguous block; otherwise the
++  // `[📎 …]` lines leak into the bubble as literal text and the image never
++  // becomes its card.
++  for (final line in lines) {
++    final marker = markerRe.firstMatch(line.trim());
++    if (marker == null) {
++      rest.add(line);
++      continue;
++    }
+     final inside = marker.group(1)!;
+     final sep = inside.lastIndexOf(' · ');
+     final name = sep >= 0 ? inside.substring(0, sep) : inside;
+     final size = sep >= 0 ? inside.substring(sep + 3) : '';
+-    final indexedPath = indexedImagePaths[markerCount];
+-    final historyReference = historyReferences[markerCount];
++    final indexedPath = indexedImagePaths[markerIndex];
++    final historyReference = historyReferences[markerIndex];
+     final legacyPath =
+         historyReference == null &&
+             indexedPath == null &&
+             legacyImagePaths.isNotEmpty &&
+-            markerCount == 0
++            markerIndex == 0
+         ? legacyImagePaths.removeAt(0)
+         : null;
+     parsedAttachments.add(
+@@ -27615,7 +27624,7 @@ _parseUserContentMarkers(String raw) {
+         imagePath: historyReference == null ? indexedPath ?? legacyPath : null,
+       ),
+     );
+-    markerCount++;
++    markerIndex++;
+   }
+   if (parsedAttachments.isEmpty) {
+     return (
+@@ -27625,19 +27634,17 @@ _parseUserContentMarkers(String raw) {
+     );
+   }
+ 
+-  var rest = lines.skip(markerCount).toList();
+   // Todo lo que sigue al sentinel ⟦adjunto⟧ es payload para el modelo: se oculta.
+   final sIdx = rest.indexWhere((l) => l.trim() == '⟦adjunto⟧');
+-  if (sIdx >= 0) {
+-    rest = rest.sublist(0, sIdx);
+-  } else if (rest.isNotEmpty &&
+-      rest.first.trimLeft().startsWith('(archivo subido al agente en:')) {
++  final visible = sIdx >= 0 ? rest.sublist(0, sIdx) : rest;
++  if (visible.isNotEmpty &&
++      visible.first.trimLeft().startsWith('(archivo subido al agente en:')) {
+     // Compat con el formato anterior (línea de ruta entre paréntesis).
+-    rest = rest.skip(1).toList();
++    visible.removeAt(0);
+   }
+   return (
+     attachments: parsedAttachments,
+-    text: rest.join('\n').trim(),
++    text: visible.join('\n').trim(),
+     serverRefs: serverRefs,
+   );
+ }
+diff --git a/lib/core/services/notifications/background_listener.dart b/lib/core/services/notifications/background_listener.dart
+index 7afb24d..bb17b71 100644
+--- a/lib/core/services/notifications/background_listener.dart
++++ b/lib/core/services/notifications/background_listener.dart
+@@ -4175,6 +4175,12 @@ class BackgroundListener {
+       await _setNativeExternalDataSyncRequired(false);
+     }
+     await _clearLegacyFiniteSessionState(prefs);
++    // The service process is a different isolate; the UI's static opt-in flag
++    // does not cross that boundary. Hydrate it from the persisted switch before
++    // deciding whether restore should start or stop the foreground service.
++    NotificationService.setAutomationNotificationsOptedIn(
++      prefs.getBool(prefKey) == true,
++    );
+     if (!NotificationService.automationNotificationsEnabled) {
+       await recordOptOut(prefs);
+       await BackgroundWatch.clearAll();
+diff --git a/lib/main.dart b/lib/main.dart
+index 318d266..02ac4eb 100644
+--- a/lib/main.dart
++++ b/lib/main.dart
+@@ -2146,6 +2146,10 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
+       // staggered reconciliation run (HermesAppState observes lifecycle before
+       // individual ActiveChat instances — CHAT-01).
+       widget.activeChats.prepareForegroundResume();
++      // If the process survived but the platform dropped the continuous task
++      // while we were away, re-arm the opt-in listener on every foreground
++      // return. It is idempotent when the service is already running.
++      unawaited(BackgroundListener.ensureAutomationForeground());
+       _networkAvailabilityListener?.resume();
+       _gatewayIdleTimer?.cancel();
+       _gatewayIdleTimer = null;
