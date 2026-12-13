@@ -131,7 +131,7 @@ export class PortGalPlugin extends BasePlugin {
       .then(() => result.success(null))
       .catch((e: Object) => {
         herr('open gallery failed: ' + JSON.stringify(e));
-        result.success(null);
+        result.error('open_failed', String(e), null);
       });
   }
 }
