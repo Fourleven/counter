@@ -87,9 +87,14 @@ export class PortPackageInfoPlugin implements FlutterPlugin, MethodCallHandler {
       return;
     }
     try {
-      const info = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT);
+      // GET_BUNDLE_INFO_DEFAULT omits ApplicationInfo; appInfo is only
+      // populated when WITH_APPLICATION is requested. Reading appInfo.label
+      // under DEFAULT is what made PackageInfo.fromPlatform() fail.
+      const info = bundleManager.getBundleInfoForSelfSync(
+        bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION);
       const m: Map<string, Object> = new Map<string, Object>();
-      m.set('appName', info.appInfo.label == null ? '' : info.appInfo.label);
+      const appInfo = info.appInfo;
+      m.set('appName', appInfo != null && appInfo.label != null ? appInfo.label : '');
       m.set('packageName', info.name == null ? '' : info.name);
       m.set('version', info.versionName == null ? '' : info.versionName);
       m.set('buildNumber', String(info.versionCode));

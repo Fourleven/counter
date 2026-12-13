@@ -1,0 +1,60 @@
+diff --git a/lib/core/widgets/diagnostic_bundle_tile.dart b/lib/core/widgets/diagnostic_bundle_tile.dart
+index 8f5d90e..d64a390 100644
+--- a/lib/core/widgets/diagnostic_bundle_tile.dart
++++ b/lib/core/widgets/diagnostic_bundle_tile.dart
+@@ -154,25 +154,36 @@ class DiagnosticBundleController {
+   };
+ 
+   static Future<DiagnosticRuntimeInfo> _defaultRuntimeInfo() async {
+-    final info = await PackageInfo.fromPlatform();
+-    final packageName = info.packageName.toLowerCase();
+-    final flavor = packageName.endsWith('.qa')
+-        ? DiagnosticFlavor.qa
+-        : switch (kHermesFlavor) {
+-            'play' => DiagnosticFlavor.play,
+-            'full' => DiagnosticFlavor.full,
+-            _ => DiagnosticFlavor.unknown,
+-          };
+-    final apiMatch = RegExp(
+-      r'(?:API|SDK)\s*(\d+)',
+-      caseSensitive: false,
+-    ).firstMatch(Platform.operatingSystemVersion);
+-    return DiagnosticRuntimeInfo(
+-      version: info.version,
+-      build: int.tryParse(info.buildNumber) ?? 0,
+-      flavor: flavor,
+-      androidApi: int.tryParse(apiMatch?.group(1) ?? '') ?? 0,
+-    );
++    try {
++      final info = await PackageInfo.fromPlatform();
++      final packageName = info.packageName.toLowerCase();
++      final flavor = packageName.endsWith('.qa')
++          ? DiagnosticFlavor.qa
++          : switch (kHermesFlavor) {
++              'play' => DiagnosticFlavor.play,
++              'full' => DiagnosticFlavor.full,
++              _ => DiagnosticFlavor.unknown,
++            };
++      final apiMatch = RegExp(
++        r'(?:API|SDK)\s*(\d+)',
++        caseSensitive: false,
++      ).firstMatch(Platform.operatingSystemVersion);
++      return DiagnosticRuntimeInfo(
++        version: info.version,
++        build: int.tryParse(info.buildNumber) ?? 0,
++        flavor: flavor,
++        androidApi: int.tryParse(apiMatch?.group(1) ?? '') ?? 0,
++      );
++    } catch (_) {
++      // A broken package-info plugin must not take the whole diagnostic
++      // report with it; the rest of the bundle is still useful.
++      return const DiagnosticRuntimeInfo(
++        version: 'unknown',
++        build: 0,
++        flavor: DiagnosticFlavor.unknown,
++        androidApi: 0,
++      );
++    }
+   }
+ 
+   static Future<void> _defaultShareFile(File file) async {
