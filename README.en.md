@@ -2,25 +2,42 @@
 
 **English** | [中文](README.md)
 
-Counter is a **HarmonyOS overlay** for
-[`xP3ta/hermes-console`](https://github.com/xP3ta/hermes-console). Upstream is
-the Android / iOS / desktop Hermes client; we add HarmonyOS native plugins,
-permissions, resources and build scripts on top of its `v1.5.0` without
-forking the whole app.
+[![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
+[![Base: hermes-console v1.5.0](https://img.shields.io/badge/base-hermes--console%20v1.5.0-lightgrey.svg)](https://github.com/xP3ta/hermes-console)
+[![Platform: HarmonyOS](https://img.shields.io/badge/platform-HarmonyOS%20(ArkTS%20%2B%20Flutter)-3ddc84.svg)](#)
+
+![Counter](docs/images/hero.png)
+
+Counter is a **HarmonyOS phone client for Hermes Agent**, built as a
+**HarmonyOS overlay** on the community client
+[`xP3ta/hermes-console`](https://github.com/xP3ta/hermes-console) **v1.5.0**:
+upstream is the Android / iOS / desktop Hermes client, and we add HarmonyOS
+native plugins, permissions, resources and build scripts on top of it.
 
 - Base: upstream `hermes-console` **v1.5.0**, commit
   `4fb32bca7a792bc6d7ec5e6192bca7d9b291ea78` (see `overlay-v2/BASE`)
 - Product name: **Counter**; HarmonyOS bundle `com.fourleven.hermes_ohos`
-- License: **GPL-3.0-only**. Keep `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`
-  and `LICENSES/` with any distribution
+- License: **GPL-3.0-only** (our changes too). Keep `LICENSE`, `NOTICE`,
+  `THIRD_PARTY_NOTICES.md` and `LICENSES/` with any distribution
 - Not an official Hermes / hermes-console product; no affiliation with upstream
 
-## What it does
+## Features
 
-Counter is a phone client for Hermes Agent: connect to your own Hermes
-instance (on a PC, server or LAN machine) and use its sessions, approvals,
-attachments, boards and cron jobs from the phone, plus HarmonyOS native
-pieces such as notifications, share, QR scanning and secure storage.
+- Connect to your own Hermes instance (LAN, private network, Tailscale, ...):
+  Hermes Dashboard REST + WebSocket, plus an SSH channel
+- Sessions and chat, approvals (approve / deny / answer questions)
+- Attachments (images, files), system speech recognition, clipboard
+- Hermes pages: board, cron jobs, skills, memory, models, ...
+- HarmonyOS native: notifications, share, QR scanner, save to device, secure storage
+- Home-screen service cards: 2×2 / 2×4 "Status", "Status · New", "New"
+
+## Preview
+
+![Home-screen service cards](docs/images/cards.png)
+
+Service cards rendered from the app's colours and font scale (rendered image,
+not a device screenshot): 2×2 "Status" (needs you / idle), 2×4 "Status · New"
+(with a "＋ New chat" chip), 2×2 "New".
 
 ## Sources and acknowledgements
 
@@ -48,7 +65,7 @@ overlay-v2/
   patches/           one patch per concern (why and drop conditions in meta.yaml)
   tools/             apply_overlay.py, bootstrap_ohos.py, branding.py, ...
   BASE               pinned upstream commit
-docs/                verification and audit notes from the port
+docs/                verification and audit notes, preview images
 ```
 
 The `ohos/` shell itself is **generated** by the OHOS Flutter toolchain and is

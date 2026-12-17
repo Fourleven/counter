@@ -2,19 +2,37 @@
 
 [English](README.en.md) | **中文**
 
-Counter 是 [`xP3ta/hermes-console`](https://github.com/xP3ta/hermes-console) 的
+[![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
+[![Base: hermes-console v1.5.0](https://img.shields.io/badge/base-hermes--console%20v1.5.0-lightgrey.svg)](https://github.com/xP3ta/hermes-console)
+[![Platform: HarmonyOS](https://img.shields.io/badge/platform-HarmonyOS%20(ArkTS%20%2B%20Flutter)-3ddc84.svg)](#)
+
+![Counter](docs/images/hero.png)
+
+Counter 是 **Hermes Agent** 的鸿蒙手机客户端，基于社区客户端
+[`xP3ta/hermes-console`](https://github.com/xP3ta/hermes-console) **v1.5.0** 的
 **HarmonyOS 覆盖层（overlay）**：上游是 Android / iOS / 桌面的 Hermes 客户端，
-我们在它的 `v1.5.0` 上补了鸿蒙的原生插件、权限、资源和构建脚本，不另开一份代码。
+我们在它上面补了鸿蒙的原生插件、权限、资源和构建脚本，不另开一份代码。
 
 - 基底：上游 `hermes-console` **v1.5.0**，提交 `4fb32bca7a792bc6d7ec5e6192bca7d9b291ea78`（见 `overlay-v2/BASE`）
 - 产品名：**Counter**；鸿蒙包名 `com.fourleven.hermes_ohos`
-- 许可：**GPL-3.0-only**。分发时请保留 `LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES.md` 和 `LICENSES/`
+- 许可：**GPL-3.0-only**（我们自己的改动也是）。分发时请保留 `LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES.md` 和 `LICENSES/`
 - 不是 Hermes / hermes-console 官方产品，与上游作者没有隶属关系
 
-## 能做什么
+## 功能
 
-Counter 是 Hermes Agent 的手机客户端：连上你自己的 Hermes 实例（在电脑、服务器或内网机器上），
-在手机上用它的会话、审批、附件、看板、定时任务，以及鸿蒙的通知、分享、扫码、安全存储等原生能力。
+- 连你自己的 Hermes 实例（局域网、内网、Tailscale 等）：Hermes Dashboard 的 REST + WebSocket，另有 SSH 通道
+- 会话与聊天、审批（批准 / 拒绝 / 回答提问）
+- 附件：图片、文件；系统语音识别；剪贴板
+- Hermes 自带页面：看板、定时任务、技能、记忆、模型等
+- 鸿蒙原生：通知、分享、扫码、保存到手机、安全存储
+- 桌面服务卡片：2×2 / 2×4 的「状态」「状态 · 创建」「创建」
+
+## 预览
+
+![桌面服务卡片](docs/images/cards.png)
+
+桌面服务卡片按 App 的配色和字号渲染（渲染图，不是真机截图）：2×2「状态」（待你处理 / 暂无动态）、
+2×4「状态 · 创建」（右上角「＋ 新对话」）、2×2「创建」。
 
 ## 来源与致谢
 
@@ -42,7 +60,7 @@ overlay-v2/
   patches/           一个补丁管一件事（meta.yaml 里写了原因和 drop 条件）
   tools/             贴层 apply_overlay.py、生成壳 bootstrap_ohos.py、品牌 branding.py 等
   BASE               固定的上游 commit
-docs/                移植过程中的验证和审计记录
+docs/                验证、审计记录与预览图
 ```
 
 `ohos/` 这个壳本身是 OHOS Flutter 工具链**生成**的，不入库；仓库只存我们自己的
