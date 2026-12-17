@@ -1,4 +1,4 @@
-# Counter — Hermes Console 鸿蒙版
+# Counter — Hermes Agent 鸿蒙客户端
 
 [English](README.en.md) | **中文**
 

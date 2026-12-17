@@ -1,4 +1,4 @@
-# Counter — Hermes Console for HarmonyOS
+# Counter — Hermes Agent client for HarmonyOS
 
 **English** | [中文](README.md)
 
