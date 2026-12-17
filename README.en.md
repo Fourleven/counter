@@ -16,9 +16,10 @@ native plugins, permissions, resources and build scripts on top of it.
 
 - Base: upstream `hermes-console` **v1.5.0**, commit
   `4fb32bca7a792bc6d7ec5e6192bca7d9b291ea78` (see `overlay-v2/BASE`)
-- Product name: **Counter**; HarmonyOS bundle `com.fourleven.hermes_ohos`
+- Product name: **Counter**; HarmonyOS bundle `com.fourleven.counter`
 - License: **GPL-3.0-only** (our changes too). Keep `LICENSE`, `NOTICE`,
-  `THIRD_PARTY_NOTICES.md` and `LICENSES/` with any distribution
+  `THIRD_PARTY_NOTICES.md` and `LICENSES/` with any distribution; the **Counter
+  name and reply-ring mark are not covered** — see [`TRADEMARK.md`](TRADEMARK.md)
 - Not an official Hermes / hermes-console product; no affiliation with upstream
 
 ## Features
@@ -36,37 +37,21 @@ native plugins, permissions, resources and build scripts on top of it.
 
 Service cards rendered from the app's colours and font scale (rendered image,
 not a device screenshot): 2×2 "Status" (needs you / idle), 2×4 "Status · New"
-(with a "＋ New chat" chip), 2×2 "New".
+(4 columns × 2 rows, with a "＋ New chat" chip), 2×2 "New".
 
-## Sources and acknowledgements
+## Install and use
 
-- **Upstream**: [`xP3ta/hermes-console`](https://github.com/xP3ta/hermes-console) **v1.5.0** (GPL-3.0-only) — the application itself, a community client for Hermes Agent; Hermes Agent itself is [`NousResearch/hermes-agent`](https://github.com/NousResearch/hermes-agent).
-- Earlier sources inherited by upstream (e.g. `rusty4444/hermes-android`) and third-party libraries / assets are credited in `NOTICE`, `THIRD_PARTY_NOTICES.md`, `LICENSES/` and `ASSET_PROVENANCE.md`.
-- No affiliation with Hermes / hermes-console; not an official product.
+Not on AppGallery; install it yourself:
 
-## What we added on top of upstream
+1. Get the unsigned HAP from [Releases](../../releases); if Releases is empty, build it from source (below).
+2. Sign it with your own certificate and install it (DevEco Studio automatic signing, or the SDK signing tool + `hdc install`).
+3. Open Counter, enter your Hermes instance's Dashboard URL (default `http://<host>:9119`), and sign in. You can also use the in-app node (Tailscale login) under Settings → Connection.
 
-- **HarmonyOS platform layer** (`overlay-v2/platform/ohos/`): native plugins (notifications, share, QR scanner, gallery/camera, save-to-device, secure storage, speech recognition & TTS, recording, audio playback, background keep-alive, Home Widget data bridge, home-screen service cards, document preview, logging, ...), `EntryAbility`, permissions, resources, our own `libsqlite3.so` build.
-- **In-app tsnet node** (`overlay-v2/native/tsnet/` + `libhermes_tsnet.so`): a Tailscale userspace node and local proxy inside the phone, so you can reach your instance without the system VPN.
-- **Patches** (`overlay-v2/patches/0001–0015`): platform UI branches, reconnect retry, approval compatibility, theme, voice, branding, licences, cn.bing default search, diagnostics, background keep-alive/socket/network, attachment fallback, plus the post 12-13 batch (connection truth, preloading, privacy page, card data, ...).
-- **Brand**: the Counter name, the "reply ring" icon (two dialogue arcs and a dot) and matching copy; app icon, splash and about page are ours.
-- **Chinese copy and terminology**, switching in-app search to cn.bing.com and similar localisation work.
-- Our changes are released under **GPL-3.0-only** as well.
+## Requirements
 
-## What is here
-
-```
-overlay-v2/
-  platform/ohos/     our native plugins, permissions, resources, libsqlite3.so, libhermes_tsnet.so
-  native/tsnet/      Go source and build script for the tsnet node
-  patches/           one patch per concern (why and drop conditions in meta.yaml)
-  tools/             apply_overlay.py, bootstrap_ohos.py, branding.py, ...
-  BASE               pinned upstream commit
-docs/                verification / audit notes, preview images
-```
-
-The `ohos/` shell itself is **generated** by the OHOS Flutter toolchain and is
-not stored here; the repo only keeps our `overlay-v2/platform/ohos/`.
+- HarmonyOS **5.0.5 (API 17)** or newer, arm64 phone
+- A reachable Hermes Agent instance (Dashboard reachable, or SSH / Tailscale)
+- Your own signing certificate for the HAP (no signed builds in this repo)
 
 ## Build from a clean upstream checkout
 
@@ -87,11 +72,35 @@ Use `--skip-shell` when the `ohos/` shell already exists. The script runs
 `flutter build hap --release --no-codesign`. The unsigned HAP is a build
 artifact, not committed here.
 
-## Status (2026-12-17)
+## What is here
 
-`overlay-v2` is at patch 0015 and includes the changes up to 2026-12-17
-(in-app tsnet node, home-screen service cards, the reply-ring icon, ...).
-Binaries only go to GitHub Releases, never into git.
+```
+overlay-v2/
+  platform/ohos/     our native plugins, permissions, resources, libsqlite3.so, libhermes_tsnet.so
+  native/tsnet/      Go source and build script for the tsnet node
+  patches/           one patch per concern (why and drop conditions in meta.yaml)
+  tools/             apply_overlay.py, bootstrap_ohos.py, branding.py, ...
+  BASE               pinned upstream commit
+docs/                verification / audit notes, preview images
+```
+
+The `ohos/` shell itself is **generated** by the OHOS Flutter toolchain and is
+not stored here; the repo only keeps our `overlay-v2/platform/ohos/`.
+
+## Sources and acknowledgements
+
+- **Upstream**: [`xP3ta/hermes-console`](https://github.com/xP3ta/hermes-console) **v1.5.0** (GPL-3.0-only) — the application itself, a community client for Hermes Agent; Hermes Agent itself is [`NousResearch/hermes-agent`](https://github.com/NousResearch/hermes-agent).
+- Earlier sources inherited by upstream (e.g. `rusty4444/hermes-android`) and third-party libraries / assets are credited in `NOTICE`, `THIRD_PARTY_NOTICES.md`, `LICENSES/` and `ASSET_PROVENANCE.md`.
+- No affiliation with Hermes / hermes-console; not an official product.
+
+## What we added on top of upstream
+
+- **HarmonyOS platform layer** (`overlay-v2/platform/ohos/`): native plugins (notifications, share, QR scanner, gallery/camera, save-to-device, secure storage, speech recognition & TTS, recording, audio playback, background keep-alive, Home Widget data bridge, home-screen service cards, document preview, logging, ...), `EntryAbility`, permissions, resources, our own `libsqlite3.so` build.
+- **In-app tsnet node** (`overlay-v2/native/tsnet/` + `libhermes_tsnet.so`): a Tailscale userspace node and local proxy inside the phone, so you can reach your instance without the system VPN.
+- **Patches** (`overlay-v2/patches/0001–0015`, changes up to 2026-12-17): platform UI branches, reconnect retry, approval compatibility, theme, voice, branding, licences, cn.bing default search, diagnostics, background keep-alive/socket/network, attachment fallback, plus the post 12-13 batch (connection truth, preloading, privacy page, card data, ...).
+- **Brand**: the Counter name, the "reply ring" icon (two dialogue arcs and a dot) and matching copy; app icon, splash and about page are ours.
+- **Chinese copy and terminology**, switching in-app search to cn.bing.com and similar localisation work.
+- Our changes are released under **GPL-3.0-only** as well.
 
 ## Roadmap
 
@@ -101,6 +110,10 @@ Keep what we have solid (bug fixes, following upstream releases); maybe later on
 
 This is a **personal side project by an individual developer** with limited
 capacity; **no guarantee it is bug-free**. Issues and pull requests are welcome.
+
+## Licence
+
+Code: **GPL-3.0-only** (`LICENSE`). Names and marks: see [`TRADEMARK.md`](TRADEMARK.md).
 
 ## Security
 
