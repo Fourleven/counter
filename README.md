@@ -1,69 +1,73 @@
-# Counter / Hermes Console — 鸿蒙版
+# Counter — Hermes Console 鸿蒙版
 
 [English](README.en.md) | **中文**
 
-这个仓库放的是我们对
-[`xP3ta/hermes-console`](https://github.com/xP3ta/hermes-console) 的**鸿蒙覆盖层**，
-不是把整个应用另开一份。
+Counter 是 [`xP3ta/hermes-console`](https://github.com/xP3ta/hermes-console) 的
+**HarmonyOS 覆盖层（overlay）**：上游是 Android / iOS / 桌面的 Hermes 客户端，
+我们在它的 `v1.5.0` 上补了鸿蒙的原生插件、权限、资源和构建脚本，不另开一份代码。
 
-- 基底：上游 `hermes-console` **v1.5.0**，提交
-  `4fb32bca7a792bc6d7ec5e6192bca7d9b291ea78`（见 `overlay-v2/BASE`）
+- 基底：上游 `hermes-console` **v1.5.0**，提交 `4fb32bca7a792bc6d7ec5e6192bca7d9b291ea78`（见 `overlay-v2/BASE`）
 - 产品名：**Counter**；鸿蒙包名 `com.fourleven.hermes_ohos`
-- 上游许可证：**GPL-3.0-only**。分发时要保留 `LICENSE`、`NOTICE`、
-  `THIRD_PARTY_NOTICES.md` 和 `LICENSES/`
+- 许可：**GPL-3.0-only**。分发时请保留 `LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES.md` 和 `LICENSES/`
+- 不是 Hermes / hermes-console 官方产品，与上游作者没有隶属关系
+
+## 能做什么
+
+Counter 是 Hermes Agent 的手机客户端：连上你自己的 Hermes 实例（在电脑、服务器或内网机器上），
+在手机上用它的会话、审批、附件、看板、定时任务，以及鸿蒙的通知、分享、扫码、安全存储等原生能力。
 
 ## 仓库里有什么
 
 ```
 overlay-v2/
   platform/ohos/     我们自己的原生插件、权限、资源、libsqlite3.so
-  patches/           一个补丁管一件事，说明在 meta.yaml
-  tools/             贴层、初始化壳、品牌、pubspec 辅助脚本
-  BASE               固定的上游提交
+  patches/           一个补丁管一件事（meta.yaml 里写了原因和 drop 条件）
+  tools/             贴层 apply_overlay.py、生成壳 bootstrap_ohos.py、品牌 branding.py 等
+  BASE               固定的上游 commit
 docs/                移植过程中的验证和审计记录
 ```
 
-`ohos/` 这个壳本身是 OHOS Flutter 工具链**生成的**；仓库只存我们自己拥有的
-`overlay-v2/platform/ohos/`。这样上游更新时，不会让整棵树变成一堆冲突。
+`ohos/` 这个壳本身是 OHOS Flutter 工具链**生成**的，不入库；仓库只存我们自己的
+`overlay-v2/platform/ohos/`。这样上游更新时，整棵树不会变成一堆冲突。
 
 ## 从干净的上游源码构建
 
-需要这套移植使用的 OHOS Flutter 工具链：**3.47.9**（Dart 3.13.7），
-以及 HarmonyOS command-line SDK。下面的路径只是示例，按你的机器改。
+需要移植用的 OHOS Flutter 工具链 **3.47.9**（Dart 3.13.7）和 HarmonyOS command-line SDK。
+下面的路径只是示例，按你的机器改；工具默认路径可用环境变量
+`COUNTER_FLUTTER`、`COUNTER_SDK` 覆盖。
 
 ```bash
 git clone https://github.com/xP3ta/hermes-console.git console-1.5
 git -C console-1.5 checkout v1.5.0
+git clone https://github.com/Fourleven/counter.git counter
 
-python3 overlay-v2/tools/apply_overlay.py ../console-1.5 --build
+python3 counter/overlay-v2/tools/apply_overlay.py console-1.5 --build
 ```
 
-如果 `ohos/` 壳已经存在：
+`ohos/` 壳已经存在时用 `--skip-shell`。脚本会跑 `pub get`、`gen-l10n`，带 `--build`
+再跑 `flutter build hap --release --no-codesign`。产出的 unsigned HAP 是构建物，不进 git。
 
-```bash
-python3 overlay-v2/tools/apply_overlay.py ../console-1.5 --skip-shell --build
-```
+## 当前状态（2026-12-17）
 
-脚本会跑 `pub get`、`gen-l10n`，需要时再跑
-`flutter build hap --release --no-codesign`。产出的 unsigned HAP 是构建物，
-不放进 git。
+- 仓库里的 `overlay-v2` 快照是 **2026-12-13** 的（patch 0001–0014）。
+- 那之后在真机上做的改动（内置 tsnet 节点、桌面服务卡片等）**还没并回 overlay**，下一次更新会补上。
+- 二进制只挂 GitHub Release，不提交进 git。
 
-## 当前状态
+## 关于「在手机上本地运行 Hermes」
 
-目前验证过的最新源码覆盖层包含**保存到手机**的 URI 修复：
-`DocumentViewPicker.save()` 返回的是 `file://docs/...` URI，目标必须继续用这个
-URI；转成 `/storage/...` 裸路径会丢掉 picker 授予的写权限。详见
-`docs/验证-20261212-1.5-savefix.md`。
+现在 Counter 是**客户端**：所有活都在你连上的那台 Hermes 机器上跑。
+下一步会试试把 Hermes 直接搬到手机上跑（不依赖常驻电脑）。
 
-对应的 unsigned HAP 在
-[Release](https://github.com/Fourleven/counter/releases/tag/v1.5.0-ohos-savefix)，
-不提交进仓库。
+已知（调研过，还没有代码）：
 
-未签名的 HAP、诊断日志、签名材料和本机 SDK 路径都**不进 git**。以后如果要
-发布二进制，就挂到 GitHub Release，并让对应的源码覆盖层/标签可取得。
+- HarmonyOS 的第三方应用**不能 fork/exec 子进程**，安卓那套 Termux + proot + Ubuntu 搬不过来，
+  也没有 systemd；应用切后台会被系统冻结。
+- 可能的路：把 CPython 作 `.so` 嵌进 ArkTS（NAPI）里跑 Hermes 核心；或在应用里起一个极小的
+  Linux 虚拟机。两条都还没验证。
+- 即使跑起来，它的上限是「自带运行时的聊天客户端」，替代不了常驻的机器。
+- 真开始做会开分支并在 Release 里说明；在这之前不承诺时间。
 
 ## 安全
 
-仓库里不放凭证、keystore 或签名密码。`local.properties`、构建产物、
-`.dart_tool/`、`*.hap`、`*.p12`、`*.jks` 这类文件都已忽略。仓库转公开前
-要再跑一次密钥扫描。
+仓库里不放凭证、keystore 或签名密码。`local.properties`、构建产物、`.dart_tool/`、`*.hap`、
+`*.p12`、`*.jks` 等都在 `.gitignore` 里。发现疑似密钥或安全问题，请开 issue。
