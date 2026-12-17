@@ -31,7 +31,7 @@ Counter 是 **Hermes Agent** 的鸿蒙手机客户端，基于社区客户端
 
 ![Counter 界面](docs/images/screens.png)
 
-四张渲染图（不是真机截图）：首页、会话、审批、设置。
+真机截图（演示 profile；状态栏已处理）：首页、对话、正在工作中的对话、设置。
 
 ![桌面服务卡片](docs/images/cards.png)
 

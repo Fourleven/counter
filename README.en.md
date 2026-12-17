@@ -35,7 +35,7 @@ native plugins, permissions, resources and build scripts on top of it.
 
 ![Counter screens](docs/images/screens.png)
 
-Four rendered screens (not device screenshots): Home, Chat, Approval, Settings.
+Real device screenshots (demo profile; status bar edited): Home, Chat, a chat mid-turn, Settings.
 
 ![Home-screen service cards](docs/images/cards.png)
 
