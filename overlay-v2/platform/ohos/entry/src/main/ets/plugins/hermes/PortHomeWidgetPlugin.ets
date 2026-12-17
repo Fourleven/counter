@@ -22,9 +22,26 @@ import {
 } from '@ohos/flutter_ohos';
 import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
+import { formBindingData, formProvider } from '@kit.FormKit';
+import { BusinessError } from '@kit.BasicServicesKit';
+import {
+  CounterFormEntry,
+  cronFilePath,
+  heroCardData,
+  readFormEntries,
+  readTextOrEmpty,
+  snapshotFilePath,
+  tasksFilePath,
+  writeFormEntries,
+  writeText
+} from '../../counterform/CounterFormModel';
+import { HermesHost } from './HermesNativePlugins';
 import { hlog, herr } from './Hlog';
 
 const STORE_NAME: string = 'hermes_home_widget';
+const ATOMIC_SNAPSHOT_KEY: string = 'hermes_widget_atomic_snapshot_v1';
+const TASKS_SNAPSHOT_KEY: string = 'hermes_widget_tasks_v1';
+const CRON_SNAPSHOT_KEY: string = 'hermes_widget_cron_v1';
 
 export class HomeWidgetStore {
   private static store: preferences.Preferences | null = null;
@@ -104,6 +121,54 @@ export class PortHomeWidgetPlugin implements FlutterPlugin, MethodCallHandler {
     return 'PortHomeWidgetPlugin';
   }
 
+  /// formId 清单在卡片进程（FormExtensionAbility）写；batch18 之前它写在模块目录
+  /// （haps/entry/files），现在改到 application 目录。这里顺手搬一次。
+  private formEntries(ctx: common.Context): Array<CounterFormEntry> {
+    let entries = readFormEntries(ctx.filesDir);
+    if (entries.length > 0) return entries;
+    try {
+      const abilityCtx = HermesHost.abilityContext;
+      if (abilityCtx != null && abilityCtx.filesDir !== ctx.filesDir) {
+        const old = readFormEntries(abilityCtx.filesDir);
+        if (old.length > 0) {
+          writeFormEntries(ctx.filesDir, old);
+          entries = old;
+        }
+      }
+    } catch (e) {
+      herr('home_widget migrate form list failed: ' + JSON.stringify(e));
+    }
+    return entries;
+  }
+
+  /// 把最新快照推给桌面上已添加的每一张卡片（formId 清单由卡片进程维护）。
+  private pushForms(ctx: common.Context): void {
+    try {
+      const entries = this.formEntries(ctx);
+      if (entries.length === 0) return;
+      const atomic = readTextOrEmpty(snapshotFilePath(ctx.filesDir));
+      const tasks = readTextOrEmpty(tasksFilePath(ctx.filesDir));
+      const cron = readTextOrEmpty(cronFilePath(ctx.filesDir));
+      const now = Date.now();
+      for (let i = 0; i < entries.length; i++) {
+        const e = entries[i];
+        const data: Record<string, string> =
+          e.name === 'CounterCreateSmall' ? {} : heroCardData(atomic, tasks, cron, now);
+        try {
+          formProvider.updateForm(e.id, formBindingData.createFormBindingData(data))
+            .catch((err: BusinessError) => {
+              herr('home_widget updateForm failed: ' + JSON.stringify(err));
+            });
+        } catch (e2) {
+          herr('home_widget updateForm throw: ' + JSON.stringify(e2));
+        }
+      }
+      hlog('home_widget pushed ' + entries.length + ' form(s)');
+    } catch (err) {
+      herr('home_widget pushForms failed: ' + JSON.stringify(err));
+    }
+  }
+
   onMethodCall(call: MethodCall, result: MethodResult): void {
     const ctx = this.ctx;
     if (ctx == null) {
@@ -126,6 +191,16 @@ export class PortHomeWidgetPlugin implements FlutterPlugin, MethodCallHandler {
           return;
         }
         const ok = HomeWidgetStore.put(ctx, key, value as preferences.ValueType);
+        if (ok && typeof value === 'string') {
+          // 卡片进程读不到本进程的 preferences 缓存，另落一份 JSON 文件给它。
+          if (key == ATOMIC_SNAPSHOT_KEY) {
+            writeText(snapshotFilePath(ctx.filesDir), value as string);
+          } else if (key == TASKS_SNAPSHOT_KEY) {
+            writeText(tasksFilePath(ctx.filesDir), value as string);
+          } else if (key == CRON_SNAPSHOT_KEY) {
+            writeText(cronFilePath(ctx.filesDir), value as string);
+          }
+        }
         result.success(ok);
         break;
       }

@@ -6,7 +6,7 @@
     },
     {
       "name": "EntryAbility_desc",
-      "value": "description"
+      "value": "Counter, a HarmonyOS client for self-hosted Hermes Agent"
     },
     {
       "name": "EntryAbility_label",
@@ -15,6 +15,58 @@
     {
       "name": "perm_pasteboard_reason",
       "value": "粘贴时需要读取系统剪贴板"
+    },
+    {
+      "name": "widget_now_name",
+      "value": "当前"
+    },
+    {
+      "name": "widget_now_desc",
+      "value": "有没有事等你、正在跑什么"
+    },
+    {
+      "name": "widget_list_name",
+      "value": "进行中"
+    },
+    {
+      "name": "widget_list_desc",
+      "value": "进行中的会话与待你处理的事"
+    },
+    {
+      "name": "CounterFormAbility_desc",
+      "value": "桌面卡片：当前状态与进行中列表"
+    },
+    {
+      "name": "widget_all_name",
+      "value": "状态"
+    },
+    {
+      "name": "widget_all_wide_name",
+      "value": "状态（宽版）"
+    },
+    {
+      "name": "widget_all_desc",
+      "value": "有没有事等你、在跑什么、看板与定时"
+    },
+    {
+      "name": "widget_combo_name",
+      "value": "状态 · 创建"
+    },
+    {
+      "name": "widget_combo_wide_name",
+      "value": "状态 · 创建（宽版）"
+    },
+    {
+      "name": "widget_combo_desc",
+      "value": "状态卡加一个新建入口"
+    },
+    {
+      "name": "widget_create_name",
+      "value": "创建"
+    },
+    {
+      "name": "widget_create_desc",
+      "value": "新对话、语音、相机，一眼直达"
     }
   ]
 }

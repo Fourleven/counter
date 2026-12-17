@@ -43,6 +43,10 @@ export class PortSaveToDevicePlugin extends BasePlugin {
   private writers: Map<number, PortWriter> = new Map<number, PortWriter>();
   private nextWriter: number = 1;
 
+  /// Download 下应用文件夹的 URI（持久权限），与进行中的授权请求。
+  private static folderCache: string = '';
+  private static folderInFlight: Promise<string> | null = null;
+
   channelName(): string {
     return 'hermes/save_to_device';
   }
@@ -118,30 +122,129 @@ export class PortSaveToDevicePlugin extends BasePlugin {
     return uri;
   }
 
+  /**
+   * 公共 Download 下的应用文件夹（DOWNLOAD 模式 picker 返回的目录 URI）。
+   * 首次调用会弹一次系统授权，之后系统把持久权限记在这个 URI 上；URI
+   * 存在 filesDir/download_folder_uri.txt 里，重启后直接复用，不再弹。
+   */
+  static ensureAppFolder(ctx: common.UIAbilityContext): Promise<string> {
+    const loaded = PortSaveToDevicePlugin.loadFolder(ctx);
+    if (loaded.length > 0) {
+      return Promise.resolve(loaded);
+    }
+    const flight = PortSaveToDevicePlugin.folderInFlight;
+    if (flight != null) {
+      return flight;
+    }
+    const options = new picker.DocumentSaveOptions();
+    options.pickerMode = picker.DocumentPickerMode.DOWNLOAD;
+    const doc = new picker.DocumentViewPicker(ctx);
+    const next: Promise<string> = doc.save(options).then((uris: Array<string>) => {
+      if (uris == null || uris.length === 0) {
+        throw new Error('folder_cancelled');
+      }
+      const uri: string = uris[0];
+      PortSaveToDevicePlugin.folderCache = uri;
+      try {
+        const f = fs.openSync(PortSaveToDevicePlugin.folderFile(ctx),
+          fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+        fs.writeSync(f.fd, uri);
+        fs.closeSync(f);
+      } catch (e) {
+        herr('save folder uri failed: ' + JSON.stringify(e));
+      }
+      hlog('app folder ready');
+      return uri;
+    });
+    PortSaveToDevicePlugin.folderInFlight = next;
+    const clear: () => void = () => {
+      PortSaveToDevicePlugin.folderInFlight = null;
+    };
+    next.then(() => clear(), () => clear());
+    return next;
+  }
+
+  static loadFolder(ctx: common.UIAbilityContext): string {
+    if (PortSaveToDevicePlugin.folderCache.length > 0) {
+      return PortSaveToDevicePlugin.folderCache;
+    }
+    try {
+      const path = PortSaveToDevicePlugin.folderFile(ctx);
+      if (fs.accessSync(path)) {
+        const text = fs.readTextSync(path).trim();
+        if (text.length > 0) {
+          PortSaveToDevicePlugin.folderCache = text;
+          return text;
+        }
+      }
+    } catch (e) {
+      herr('read folder uri failed: ' + JSON.stringify(e));
+    }
+    return '';
+  }
+
+  static folderFile(ctx: common.UIAbilityContext): string {
+    return ctx.filesDir + '/download_folder_uri.txt';
+  }
+
+  /** 文件夹 URI + 文件名 → 文件 URI；同名时加 (1)(2)… 不覆盖旧文件。 */
+  static childUri(folderUri: string, name: string): string {
+    let base: string = folderUri;
+    while (base.endsWith('/')) {
+      base = base.substring(0, base.length - 1);
+    }
+    const dot = name.lastIndexOf('.');
+    const stem: string = dot > 0 ? name.substring(0, dot) : name;
+    const ext: string = dot > 0 ? name.substring(dot) : '';
+    let candidate: string = base + '/' + encodeURIComponent(name);
+    let n: number = 1;
+    while (PortSaveToDevicePlugin.uriTaken(candidate) && n < 1000) {
+      candidate = base + '/' + encodeURIComponent(stem + ' (' + n + ')' + ext);
+      n++;
+    }
+    return candidate;
+  }
+
+  private static uriTaken(uri: string): boolean {
+    try {
+      return fs.accessSync(new fileUri.FileUri(uri).path);
+    } catch (e) {
+      return false;
+    }
+  }
+
   private pick(call: MethodCall, result: MethodResult): void {
-    const name: string = call.argument('name') as string;
+    const rawName: string = call.argument('name') as string;
+    const name: string = rawName == null || rawName.length === 0 ? 'hermes.txt' : rawName;
     const ctx = this.ctx();
     if (ctx == null) {
       result.error('no_context', 'no ability context', null);
       return;
     }
-    const options = new picker.DocumentSaveOptions();
-    options.newFileNames = [name == null || name.length === 0 ? 'hermes.txt' : name];
-    const doc = new picker.DocumentViewPicker(ctx);
-    doc.save(options)
-      .then((uris: Array<string>) => {
-        if (uris == null || uris.length === 0) {
-          hlog('save picker cancelled');
-          result.success(null);
-          return;
-        }
-        hlog('save picker uri=' + uris[0]);
-        result.success(uris[0]);
+    // 不再拉「保存到…」选择器：直接存进 App 在 Download 下的文件夹
+    // （Download/<包名>/，首次由 DOWNLOAD 模式向系统要一次授权）。
+    PortSaveToDevicePlugin.ensureAppFolder(ctx)
+      .then((folderUri: string) => {
+        const uri = PortSaveToDevicePlugin.childUri(folderUri, name);
+        hlog('save target app folder');
+        result.success(uri);
       })
       .catch((e: Object) => {
-        herr('save picker failed: ' + JSON.stringify(e));
+        herr('save app folder failed: ' + JSON.stringify(e));
         result.error('picker_failed', String(e), null);
       });
+  }
+
+  /// 打开要写的目标：picker 给的 URI 直接开；万一 URI 直接开不了（DOWNLOAD
+  /// 文件夹里的文件），按 FileUri.path 再试一次。
+  private openForWrite(uri: string): fs.File {
+    const mode = fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC;
+    try {
+      return fs.openSync(uri, mode);
+    } catch (e) {
+      const path = new fileUri.FileUri(uri).path;
+      return fs.openSync(path, mode);
+    }
   }
 
   private begin(call: MethodCall, result: MethodResult): void {
@@ -153,7 +256,7 @@ export class PortSaveToDevicePlugin extends BasePlugin {
     // Keep the DocumentViewPicker URI. The write permission is bound to this
     // URI, not to a bare /storage/... path: resolving it with FileUri.path
     // loses the grant and open/copy fail with an "unexpected" HarmonyOS error.
-    const file = fs.openSync(uri, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+    const file = this.openForWrite(uri);
     const id = this.nextWriter++;
     this.writers.set(id, { id: id, uri: uri, file: file, bytes: 0 });
     hlog('begin writer=' + id + ' uri=' + uri);
@@ -225,7 +328,7 @@ export class PortSaveToDevicePlugin extends BasePlugin {
     let dstFile: fs.File | null = null;
     try {
       srcFile = fs.openSync(src, fs.OpenMode.READ_ONLY);
-      dstFile = fs.openSync(targetUri, fs.OpenMode.WRITE_ONLY | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+      dstFile = this.openForWrite(targetUri);
       // Copy through the two descriptors. fs.copyFileSync on a document URI
       // is not portable across HarmonyOS versions; read/write is the same
       // path the block-based save uses and keeps the URI grant alive.

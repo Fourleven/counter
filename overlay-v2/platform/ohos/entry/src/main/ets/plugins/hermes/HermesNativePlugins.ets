@@ -1,5 +1,5 @@
 /*
- * Hermes Console · HarmonyOS 平台通道实现
+ * Counter · HarmonyOS platform channel implementation
  *
  * 这些通道在 Android 侧是 MainActivity.kt 里自写的 hermes/* MethodChannel。
  * 这里按同一套通道名、同一套方法名/参数/返回逐条对齐，Dart 侧一行不改。
@@ -29,9 +29,10 @@ import { pasteboard, deviceInfo } from '@kit.BasicServicesKit';
 import { connection } from '@kit.NetworkKit';
 import { image } from '@kit.ImageKit';
 import { statfs } from '@kit.CoreFileKit';
+import { webview } from '@kit.ArkWeb';
 import { hlog, herr } from './Hlog';
 
-const TAG: string = 'HermesConsole';
+const TAG: string = 'Counter';
 
 /// EntryAbility 在 configureFlutterEngine 里把 UIAbilityContext 放这里，
 /// 插件里拿它开窗口、起 Ability。
@@ -326,15 +327,76 @@ export class SharePlugin extends BasePlugin {
 /// hermes/new_session_launch —— 桌面小组件点「新会话」时的待处理动作。
 /// 鸿蒙卡片还没建，先如实回 null（Dart 侧当作「没有待处理动作」）。
 export class NewSessionLaunchPlugin extends BasePlugin {
+  private static pending: Map<string, Object> | null = null;
+  private static nativeChannel: MethodChannel | null = null;
+
+  onAttachedToEngine(binding: FlutterPluginBinding): void {
+    super.onAttachedToEngine(binding);
+    NewSessionLaunchPlugin.nativeChannel = this.channel;
+  }
+
+  onDetachedFromEngine(binding: FlutterPluginBinding): void {
+    NewSessionLaunchPlugin.nativeChannel = null;
+    super.onDetachedFromEngine(binding);
+  }
+
   channelName(): string { return 'hermes/new_session_launch'; }
   className(): string { return 'NewSessionLaunchPlugin'; }
 
   handle(call: MethodCall, result: MethodResult): void {
     if (call.method == 'takePendingLaunchAction') {
-      result.success(null);
+      const pending = NewSessionLaunchPlugin.pending;
+      NewSessionLaunchPlugin.pending = null;
+      result.success(pending);
     } else {
       result.notImplemented();
     }
+  }
+
+  /// 桌面卡片被点：按 Dart 侧 NewSessionLaunchAction 的契约交回去。
+  /// kind: 'need'（有待你处理的会话，带 sid）/ 'new'（新建）/ 'home'（打开 App）。
+  /// target 只认 composer / voice / camera / gallery。
+  static deliverWidgetTap(kind: string, sessionId: string, target: string): void {
+    const payload: Map<string, Object> = new Map<string, Object>();
+    payload.set('contract_version', 1);
+    const withSession = kind === 'need' && NewSessionLaunchPlugin.isSafeId(sessionId);
+    let actionKind = 'open_app';
+    if (withSession) {
+      actionKind = 'open_session';
+    } else if (kind === 'new') {
+      actionKind = 'new_session';
+    }
+    payload.set('kind', actionKind);
+    payload.set('source', 'widget');
+    payload.set('native_event_id', 'ohos-widget-' + Date.now());
+    if (withSession) payload.set('session_id', sessionId);
+    let actionTarget = 'composer';
+    if (target === 'voice' || target === 'camera' || target === 'gallery') {
+      actionTarget = target;
+    }
+    payload.set('target', actionTarget);
+    payload.set('received_elapsed_ms', Date.now() % 2147483647);
+    const channel = NewSessionLaunchPlugin.nativeChannel;
+    if (channel != null) {
+      try {
+        channel.invokeMethod('launchActionReceived', payload);
+        return;
+      } catch (e) {
+        herr('NewSessionLaunchPlugin deliver failed: ' + JSON.stringify(e));
+      }
+    }
+    NewSessionLaunchPlugin.pending = payload;
+  }
+
+  private static isSafeId(value: string): boolean {
+    if (value == null || value.length === 0 || value.length > 256) return false;
+    for (let i = 0; i < value.length; i++) {
+      const c = value.charCodeAt(i);
+      const ok = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) ||
+        c === 46 || c === 95 || c === 58 || c === 45;
+      if (!ok) return false;
+    }
+    return true;
   }
 }
 
@@ -409,6 +471,71 @@ export class SystemGesturesPlugin extends BasePlugin {
       result.success(null);
     } else {
       result.notImplemented();
+    }
+  }
+}
+
+/// hermes/webview_proxy —— 把应用内 WebView 访问 127.0.0.1 的请求交给
+/// 应用自己的本地代理（应用入网时的回环转发口）。只在有代理端口时生效；
+/// 其它地址不进代理，直连。
+export class WebViewProxyPlugin extends BasePlugin {
+  channelName(): string { return 'hermes/webview_proxy'; }
+  className(): string { return 'WebViewProxyPlugin'; }
+
+  handle(call: MethodCall, result: MethodResult): void {
+    switch (call.method) {
+      case 'apply':
+        this.apply(call, result);
+        break;
+      case 'clear':
+        this.clear(result);
+        break;
+      default:
+        result.notImplemented();
+        break;
+    }
+  }
+
+  private apply(call: MethodCall, result: MethodResult): void {
+    let port: number = 0;
+    try {
+      port = call.argument('port') as number;
+    } catch (e) {
+      port = 0;
+    }
+    if (port == null || port <= 0) {
+      result.error('hermes_error', 'port must be positive', null);
+      return;
+    }
+    try {
+      let config: webview.ProxyConfig = new webview.ProxyConfig();
+      // 默认 localhost/127.0.0.1 会绕过代理；这里要的就是回环，必须清掉隐式直连。
+      config.clearImplicitRules();
+      config.insertProxyRule('http://127.0.0.1:' + port);
+      // 反向白名单：只有列出的地址走代理，其余一律直连。
+      config.insertBypassRule('127.0.0.1');
+      config.insertBypassRule('localhost');
+      // 100.64.0.0/10 = tailnet 地址段：内置浏览器也要能经应用节点
+      // 打开 tailnet 页面（本地预览服务器等）；本地代理对这段放行。
+      config.insertBypassRule('100.64.0.0/10');
+      config.enableReverseBypass(true);
+      webview.ProxyController.applyProxyOverride(config, () => {
+        result.success(true);
+      });
+    } catch (e) {
+      herr('webview proxy apply failed: ' + JSON.stringify(e));
+      result.error('proxy_apply_failed', String(e), null);
+    }
+  }
+
+  private clear(result: MethodResult): void {
+    try {
+      webview.ProxyController.removeProxyOverride(() => {
+        result.success(true);
+      });
+    } catch (e) {
+      herr('webview proxy clear failed: ' + JSON.stringify(e));
+      result.error('proxy_clear_failed', String(e), null);
     }
   }
 }

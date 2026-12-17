@@ -19,6 +19,7 @@ import {
 } from '@ohos/flutter_ohos';
 import { bundleManager, common, wantAgent } from '@kit.AbilityKit';
 import { notificationManager } from '@kit.NotificationKit';
+import reminderAgentManager from '@ohos.reminderAgentManager';
 import { hlog, herr } from './Hlog';
 import { BasePlugin, HermesHost } from './HermesNativePlugins';
 
@@ -49,6 +50,7 @@ export class PortNotificationPlugin extends BasePlugin {
   static pendingId: number = 1;
   static pending: boolean = false;
   static active: PortNotificationPlugin | null = null;
+  private static reminderIds: Map<number, number> = new Map<number, number>();
 
   static handleTap(payload: string, id: number): void {
     PortNotificationPlugin.pendingPayload = payload == null ? '' : payload;
@@ -159,16 +161,19 @@ export class PortNotificationPlugin extends BasePlugin {
         case 'deleteNotificationChannelGroup':
         case 'startForegroundService':
         case 'stopForegroundService':
+          result.success(true);
+          break;
         case 'periodicallyShow':
         case 'periodicallyShowWithDuration':
+          this.scheduleReminder(call, result, true);
+          break;
         case 'requestExactAlarmsPermission':
         case 'requestFullScreenIntentPermission':
         case 'canScheduleExactNotifications':
           result.success(true);
           break;
         case 'zonedSchedule':
-          herr('zonedSchedule 未实现（需 reminderAgent）');
-          result.error('unsupported', 'zonedSchedule not implemented on ohos', null);
+          this.scheduleReminder(call, result, false);
           break;
         default:
           hlog('unhandled notification method ' + call.method);
@@ -348,6 +353,98 @@ export class PortNotificationPlugin extends BasePlugin {
     }
   }
 
+  private scheduleReminder(call: MethodCall, result: MethodResult, repeating: boolean): void {
+    try {
+      const id: number = this.argumentNumber(call, 'id', 1);
+      const title: string = this.argumentString(call, 'title', '');
+      const body: string = this.argumentString(call, 'body', '');
+      const payload: string = this.argumentString(call, 'payload', '');
+      const whenRaw: string = this.argumentString(call, 'scheduledDateTime', '');
+      let when: Date = whenRaw.length > 0 ? new Date(whenRaw) : new Date(Date.now() + 60000);
+      if (isNaN(when.getTime())) {
+        when = new Date(Date.now() + 60000);
+      }
+      const bundle: string = selfBundle();
+      const wantParams: Record<string, Object> = {};
+      wantParams['payload'] = payload;
+      const want: reminderAgentManager.WantAgent = {
+        pkgName: bundle,
+        abilityName: 'EntryAbility',
+        parameters: wantParams
+      };
+      let request: reminderAgentManager.ReminderRequest;
+      if (repeating) {
+        const alarm: reminderAgentManager.ReminderRequestAlarm = {
+          reminderType: reminderAgentManager.ReminderType.REMINDER_TYPE_ALARM,
+          hour: when.getHours(),
+          minute: when.getMinutes(),
+          title: title,
+          content: body,
+          expiredContent: body,
+          notificationId: id,
+          slotType: notificationManager.SlotType.SOCIAL_COMMUNICATION,
+          wantAgent: want
+        };
+        const repeat: string = this.argumentString(call, 'repeatInterval', 'daily').toLowerCase();
+        if (repeat.indexOf('week') >= 0) {
+          // Monday..Sunday; the current weekday is the safest default when the
+          // Dart side only sends a generic weekly interval.
+          alarm.daysOfWeek = [when.getDay() === 0 ? 7 : when.getDay()];
+        }
+        request = alarm;
+      } else {
+        const dateTime: reminderAgentManager.LocalDateTime = {
+          year: when.getFullYear(),
+          month: when.getMonth() + 1,
+          day: when.getDate(),
+          hour: when.getHours(),
+          minute: when.getMinutes(),
+          second: when.getSeconds()
+        };
+        const calendar: reminderAgentManager.ReminderRequestCalendar = {
+          reminderType: reminderAgentManager.ReminderType.REMINDER_TYPE_CALENDAR,
+          dateTime: dateTime,
+          title: title,
+          content: body,
+          expiredContent: body,
+          notificationId: id,
+          slotType: notificationManager.SlotType.SOCIAL_COMMUNICATION,
+          wantAgent: want
+        };
+        request = calendar;
+      }
+      reminderAgentManager.publishReminder(request).then((reminderId: number) => {
+        PortNotificationPlugin.reminderIds.set(id, reminderId);
+        hlog('reminder scheduled id=' + id + ' reminder=' + reminderId);
+        result.success(true);
+      }).catch((e: Object) => {
+        herr('publishReminder failed: ' + JSON.stringify(e));
+        result.error('reminder_failed', String(e), null);
+      });
+    } catch (e) {
+      herr('scheduleReminder failed: ' + JSON.stringify(e));
+      result.error('reminder_failed', String(e), null);
+    }
+  }
+
+  private argumentString(call: MethodCall, key: string, fallback: string): string {
+    try {
+      const value: Object = call.argument(key) as Object;
+      return value == null ? fallback : String(value);
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  private argumentNumber(call: MethodCall, key: string, fallback: number): number {
+    try {
+      const value = call.argument(key) as number;
+      return value == null ? fallback : value;
+    } catch (e) {
+      return fallback;
+    }
+  }
+
   private cancelOne(call: MethodCall, result: MethodResult): void {
     try {
       hlog('cancel id=' + String(call.argument('id')));
@@ -363,6 +460,13 @@ export class PortNotificationPlugin extends BasePlugin {
       id = 0;
     }
     const notifId = NOTIFICATION_ID_BASE + (Math.abs(Math.floor(id)) % 100000);
+    const reminderId = PortNotificationPlugin.reminderIds.get(id);
+    if (reminderId != null) {
+      PortNotificationPlugin.reminderIds.delete(id);
+      reminderAgentManager.cancelReminder(reminderId).catch((e: Object) => {
+        herr('cancelReminder failed: ' + JSON.stringify(e));
+      });
+    }
     notificationManager.cancel(notifId)
       .then(() => result.success(null))
       .catch((e: Object) => result.success(null));

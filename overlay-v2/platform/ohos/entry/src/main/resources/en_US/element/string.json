@@ -2,11 +2,11 @@
   "string": [
     {
       "name": "module_desc",
-      "value": "module description"
+      "value": "Counter, a HarmonyOS client for self-hosted Hermes Agent"
     },
     {
       "name": "EntryAbility_desc",
-      "value": "description"
+      "value": "Counter, a HarmonyOS client for self-hosted Hermes Agent"
     },
     {
       "name": "EntryAbility_label",
@@ -15,6 +15,58 @@
     {
       "name": "perm_pasteboard_reason",
       "value": "Read the system clipboard to paste"
+    },
+    {
+      "name": "widget_now_name",
+      "value": "Now"
+    },
+    {
+      "name": "widget_now_desc",
+      "value": "Whether anything waits for you and what is running"
+    },
+    {
+      "name": "widget_list_name",
+      "value": "In progress"
+    },
+    {
+      "name": "widget_list_desc",
+      "value": "Running chats and what waits for you"
+    },
+    {
+      "name": "CounterFormAbility_desc",
+      "value": "Home screen cards: now and in progress"
+    },
+    {
+      "name": "widget_all_name",
+      "value": "Status"
+    },
+    {
+      "name": "widget_all_wide_name",
+      "value": "Status (wide)"
+    },
+    {
+      "name": "widget_all_desc",
+      "value": "What waits for you, what is running, boards and schedules"
+    },
+    {
+      "name": "widget_combo_name",
+      "value": "Status · Create"
+    },
+    {
+      "name": "widget_combo_wide_name",
+      "value": "Status · Create (wide)"
+    },
+    {
+      "name": "widget_combo_desc",
+      "value": "Status plus a new-chat shortcut"
+    },
+    {
+      "name": "widget_create_name",
+      "value": "Create"
+    },
+    {
+      "name": "widget_create_desc",
+      "value": "New chat, voice and camera in one tap"
     }
   ]
 }

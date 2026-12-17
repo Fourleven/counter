@@ -24,6 +24,7 @@ import { BasePlugin, HermesHost } from './HermesNativePlugins';
 
 export class PortForegroundTaskPlugin extends BasePlugin implements MethodCallHandler {
   private running: boolean = false;
+  private external: boolean = false;
   private bgChannel: MethodChannel | null = null;
   private lastTitle: string = 'Hermes';
   private lastText: string = '';
@@ -172,6 +173,7 @@ export class PortForegroundTaskPlugin extends BasePlugin implements MethodCallHa
       const code = (e as BusinessError).code;
       if (code === 9800005 || code === 9800007) {
         this.running = true;
+        this.external = true;
         hlog('foreground_task already running code=' + code);
         result.success(null);
         return;
@@ -195,9 +197,14 @@ export class PortForegroundTaskPlugin extends BasePlugin implements MethodCallHa
 
   private async stopRunning(ctx: common.UIAbilityContext): Promise<void> {
     try {
-      await backgroundTaskManager.stopBackgroundRunning(ctx);
+      // Another plugin (connection keep-alive / turn keep-alive) owns the
+      // ability's single continuous task; do not cancel its task here.
+      if (!this.external) {
+        await backgroundTaskManager.stopBackgroundRunning(ctx);
+      }
     } finally {
       this.running = false;
+      this.external = false;
     }
   }
 

@@ -20,7 +20,7 @@ Counter 是 **Hermes Agent** 的鸿蒙手机客户端，基于社区客户端
 
 ## 功能
 
-- 连你自己的 Hermes 实例（局域网、内网、Tailscale 等）：Hermes Dashboard 的 REST + WebSocket，另有 SSH 通道
+- 连你自己的 Hermes 实例：Dashboard 的 REST + WebSocket，另有 SSH 通道；应用内还可以起一个 tsnet 节点直接进你的 Tailscale 网络
 - 会话与聊天、审批（批准 / 拒绝 / 回答提问）
 - 附件：图片、文件；系统语音识别；剪贴板
 - Hermes 自带页面：看板、定时任务、技能、记忆、模型等
@@ -42,25 +42,23 @@ Counter 是 **Hermes Agent** 的鸿蒙手机客户端，基于社区客户端
 
 ## 我们在上游之上做了哪些东西
 
-- **鸿蒙平台层**（`overlay-v2/platform/ohos/`）：原生插件（通知、分享、扫码、相册/相机、保存到手机、安全存储、语音识别与 TTS、录音、音频播放、后台保活、Home Widget 数据桥、文档预览、日志等）、`EntryAbility`、权限、资源、自编的 `libsqlite3.so`。
-- **补丁**（`overlay-v2/patches/0001–0014`）：平台 UI 分支、断线重试、审批兼容、主题、语音、品牌、许可证、国内默认搜索、诊断、后台保活/后台 socket/后台网络、附件兜底等。
-- **之后做的**（还没并回本仓库快照，会随下一次更新进来）：
-  - **内置 tsnet 节点**：把 Tailscale 节点编进 `libhermes_tsnet.so`，手机不用开系统 VPN 也能连；
-  - **桌面服务卡片**：2×2 / 2×4 的「状态」「状态 · 创建」「创建」共五项；
-  - **「应答环」应用图标**与 Counter 品牌；
-  - 其它本批修复。
-- **中文文案与术语**、「Counter」这个产品名、把应用内搜索默认改到 cn.bing.com 等本地化改动。
+- **鸿蒙平台层**（`overlay-v2/platform/ohos/`）：原生插件（通知、分享、扫码、相册/相机、保存到手机、安全存储、语音识别与 TTS、录音、音频播放、后台保活、Home Widget 数据桥、桌面服务卡片、文档预览、日志等）、`EntryAbility`、权限、资源、自编的 `libsqlite3.so`。
+- **应用内 tsnet 节点**（`overlay-v2/native/tsnet/` + `libhermes_tsnet.so`）：在手机里起一个 Tailscale 用户态节点和一个本地代理，不用开系统 VPN 就能连到你的实例。
+- **补丁**（`overlay-v2/patches/0001–0015`）：平台 UI 分支、断线重试、审批兼容、主题、语音、品牌、许可证、国内默认搜索、诊断、后台保活/后台 socket/后台网络、附件兜底，以及 12-13 之后的改动汇总（连接真相、预加载、隐私页、卡片数据等）。
+- **品牌**：Counter 这个名字、「应答环」图标（两个对话弧加一个点）和相应文案；应用图标／启动图／关于页都换成了自己的。
+- **中文文案与术语**、把应用内搜索默认改到 cn.bing.com 等本地化改动。
 - 我们自己的改动同样按 **GPL-3.0-only** 授权。
 
 ## 仓库里有什么
 
 ```
 overlay-v2/
-  platform/ohos/     我们自己的原生插件、权限、资源、libsqlite3.so
+  platform/ohos/     我们自己的原生插件、权限、资源、libsqlite3.so、libhermes_tsnet.so
+  native/tsnet/      tsnet 节点的 Go 源码与构建脚本
   patches/           一个补丁管一件事（meta.yaml 里写了原因和 drop 条件）
   tools/             贴层 apply_overlay.py、生成壳 bootstrap_ohos.py、品牌 branding.py 等
   BASE               固定的上游 commit
-docs/                验证、审计记录与预览图
+docs/                验证、审计记录、预览图、同类产品调研
 ```
 
 `ohos/` 这个壳本身是 OHOS Flutter 工具链**生成**的，不入库；仓库只存我们自己的
@@ -85,23 +83,18 @@ python3 counter/overlay-v2/tools/apply_overlay.py console-1.5 --build
 
 ## 当前状态（2026-12-17）
 
-- 仓库里的 `overlay-v2` 快照是 **2026-12-13** 的（patch 0001–0014）。
-- 那之后在真机上做的改动（内置 tsnet 节点、桌面服务卡片等）**还没并回 overlay**，下一次更新会补上。
-- 二进制只挂 GitHub Release，不提交进 git。
+`overlay-v2` 的补丁到 0015，覆盖了到 2026-12-17 为止的改动（内置 tsnet 节点、桌面服务卡片、应答环图标等）。
+二进制只挂 GitHub Release，不提交进 git。
 
-## 关于「在手机上本地运行 Hermes」
+## 路线
 
-现在 Counter 是**客户端**：所有活都在你连上的那台 Hermes 机器上跑。
-下一步会试试把 Hermes 直接搬到手机上跑（不依赖常驻电脑）。
+- 先把手上的用稳：修 bug，跟着上游的版本走。
+- 以后可能试试让 Hermes 直接在手机上本地跑（还在调研，没开始）。
+- 调研过的同类产品和一些想法见 [`docs/调研.md`](docs/调研.md)。
 
-已知（调研过，还没有代码）：
+## 反馈与贡献
 
-- HarmonyOS 的第三方应用**不能 fork/exec 子进程**，安卓那套 Termux + proot + Ubuntu 搬不过来，
-  也没有 systemd；应用切后台会被系统冻结。
-- 可能的路：把 CPython 作 `.so` 嵌进 ArkTS（NAPI）里跑 Hermes 核心；或在应用里起一个极小的
-  Linux 虚拟机。两条都还没验证。
-- 即使跑起来，它的上限是「自带运行时的聊天客户端」，替代不了常驻的机器。
-- 真开始做会开分支并在 Release 里说明；在这之前不承诺时间。
+这是一个**个人开发者**的业余项目，能力有限，**不保证没有 bug**。遇到问题、有想法，欢迎开 issue；也欢迎 PR。
 
 ## 安全
 

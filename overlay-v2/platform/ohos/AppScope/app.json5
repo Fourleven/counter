@@ -1,7 +1,7 @@
 {
   "app": {
-    "bundleName": "com.fourleven.hermes_ohos",
-    "vendor": "example",
+    "bundleName": "com.fourleven.counter",
+    "vendor": "Fourleven Studio",
     "versionCode": 14050,
     "versionName": "1.5.0",
     "icon": "$media:app_icon",

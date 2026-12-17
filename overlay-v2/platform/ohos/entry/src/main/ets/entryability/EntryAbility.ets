@@ -14,7 +14,8 @@ import {
   SharePlugin,
   AndroidAppsPlugin,
   SystemGesturesPlugin,
-  NetworkAvailabilityPlugin
+  NetworkAvailabilityPlugin,
+  WebViewProxyPlugin
 } from '../plugins/hermes/HermesNativePlugins';
 import { PortImagePickerPlugin, PortFilePickerPlugin } from '../plugins/hermes/PortMediaPlugins';
 import { PortNotificationPlugin } from '../plugins/hermes/PortNotificationPlugin';
@@ -29,6 +30,7 @@ import { PortRecordPlugin } from '../plugins/hermes/PortRecordPlugin';
 import { PortTtsPlugin } from '../plugins/hermes/PortTtsPlugin';
 import { PortSpeechToTextPlugin } from '../plugins/hermes/PortSpeechToTextPlugin';
 import { PortTurnKeepAlivePlugin, PortDurableSecretsPlugin } from '../plugins/hermes/PortTurnKeepAlivePlugin';
+import { PortConnectionKeepAlivePlugin } from '../plugins/hermes/PortConnectionKeepAlivePlugin';
 import { PortLogPlugin } from '../plugins/hermes/PortLogPlugin';
 import { LinkHost, PortPackageInfoPlugin, PortAppLinksPlugin } from '../plugins/hermes/PortPlusPlugins';
 import { PortHomeWidgetPlugin } from '../plugins/hermes/PortHomeWidgetPlugin';
@@ -45,7 +47,8 @@ export default class EntryAbility extends FlutterAbility {
     super.onCreate(want, launchParam);
     this.consumeShareWant(want);
     this.consumeNotificationWant(want);
-    this.ensurePasteboardPermission();
+    this.consumeWidgetWant(want);
+    this.ensureStartupPermissions();
   }
 
   /// 记录主窗口的 ACTIVE/INACTIVE 状态：输入法弹起时窗口会变 inactive，
@@ -70,22 +73,62 @@ export default class EntryAbility extends FlutterAbility {
     super.onWindowStageCreate(windowStage);
   }
 
+  /// 启动时把不用审批的运行期权限一次要掉（剪贴板、相机、麦克风）；
+  /// READ_WRITE_DOWNLOAD_DIRECTORY 只有 2in1/平板能批，手机上是 -1，单独试一下记日志。
   /// 鸿蒙 12 起，读剪贴板（粘贴）要 ohos.permission.READ_PASTEBOARD；
   /// 没有它「复制/全选」能用、「粘贴」静默失败。启动时申请一次。
-  private ensurePasteboardPermission(): void {
+  /// 之后（弹窗都答完）再向系统要 Download 下的 App 文件夹。
+  private ensureStartupPermissions(): void {
+    const at = abilityAccessCtrl.createAtManager();
+    const perms: Permissions[] = [
+      'ohos.permission.READ_PASTEBOARD',
+      'ohos.permission.CAMERA',
+      'ohos.permission.MICROPHONE',
+    ];
+    let first: Promise<void>;
     try {
-      const perms: Permissions[] = ['ohos.permission.READ_PASTEBOARD'];
-      abilityAccessCtrl.createAtManager()
-        .requestPermissionsFromUser(this.context, perms)
+      first = at.requestPermissionsFromUser(this.context, perms)
         .then((res) => {
-          hlog('pasteboard perm results=' + JSON.stringify(res.authResults));
+          hlog('startup perm results=' + JSON.stringify(res.authResults));
         })
         .catch((e: Object) => {
-          herr('pasteboard perm failed: ' + JSON.stringify(e));
+          herr('startup perm failed: ' + JSON.stringify(e));
         });
     } catch (e) {
-      herr('pasteboard perm throw: ' + JSON.stringify(e));
+      herr('startup perm throw: ' + JSON.stringify(e));
+      first = Promise.resolve();
     }
+    const afterDir: Promise<void> = first.then(() => {
+      try {
+        const dirPerms: Permissions[] = ['ohos.permission.READ_WRITE_DOWNLOAD_DIRECTORY'];
+        return at.requestPermissionsFromUser(this.context, dirPerms)
+          .then((res) => {
+            hlog('download dir perm results=' + JSON.stringify(res.authResults));
+          })
+          .catch((e: Object) => {
+            herr('download dir perm failed: ' + JSON.stringify(e));
+          });
+      } catch (e) {
+        herr('download dir perm throw: ' + JSON.stringify(e));
+        return Promise.resolve();
+      }
+    });
+    afterDir.then(() => this.ensureAppFolderSoon(),
+      () => this.ensureAppFolderSoon());
+  }
+
+  /// 等窗口活跃后向系统要一次 Download 下 App 文件夹（DOWNLOAD 模式
+  /// picker 首次会弹一次确认，之后按缓存的文件夹 URI 复用）。
+  private ensureAppFolderSoon(): void {
+    HermesHost.waitStageActive(8000).then(() => {
+      PortSaveToDevicePlugin.ensureAppFolder(this.context)
+        .then(() => {
+          hlog('app folder uri ready');
+        })
+        .catch((e: Object) => {
+          herr('app folder not granted: ' + JSON.stringify(e));
+        });
+    });
   }
 
   /// 热启动（App 已在后台）：点链接进来走这里。
@@ -96,6 +139,22 @@ export default class EntryAbility extends FlutterAbility {
     super.onNewWant(want, launchParam);
     this.consumeShareWant(want);
     this.consumeNotificationWant(want);
+    this.consumeWidgetWant(want);
+  }
+
+  /// 桌面卡片（postCardAction router）带来的参数 → Dart 侧 NewSessionLaunchAction。
+  private consumeWidgetWant(want: Want): void {
+    if (want == null || want.parameters == null) return;
+    const params = want.parameters;
+    const kind = params['counter_widget_kind'] as string;
+    if (kind == null) return;
+    let sid: string = '';
+    const rawSid = params['counter_widget_sid'] as string;
+    if (rawSid != null) sid = rawSid;
+    let target: string = 'composer';
+    const rawTarget = params['counter_widget_target'] as string;
+    if (rawTarget != null) target = rawTarget;
+    NewSessionLaunchPlugin.deliverWidgetTap(kind, sid, target);
   }
 
   /// A tapped local notification starts EntryAbility with the payload that
@@ -227,6 +286,7 @@ export default class EntryAbility extends FlutterAbility {
     flutterEngine.getPlugins()?.add(new AndroidAppsPlugin());
     flutterEngine.getPlugins()?.add(new SystemGesturesPlugin());
     flutterEngine.getPlugins()?.add(new NetworkAvailabilityPlugin());
+    flutterEngine.getPlugins()?.add(new WebViewProxyPlugin());
     flutterEngine.getPlugins()?.add(new PortImagePickerPlugin());
     flutterEngine.getPlugins()?.add(new PortFilePickerPlugin());
     flutterEngine.getPlugins()?.add(new PortNotificationPlugin());
@@ -241,6 +301,7 @@ export default class EntryAbility extends FlutterAbility {
     flutterEngine.getPlugins()?.add(new PortTtsPlugin());
     flutterEngine.getPlugins()?.add(new PortSpeechToTextPlugin());
     flutterEngine.getPlugins()?.add(new PortTurnKeepAlivePlugin());
+    flutterEngine.getPlugins()?.add(new PortConnectionKeepAlivePlugin());
     flutterEngine.getPlugins()?.add(new PortDurableSecretsPlugin());
     flutterEngine.getPlugins()?.add(new PortLogPlugin());
     // 第三方插件的默认通道：package_info_plus / app_links（深链）

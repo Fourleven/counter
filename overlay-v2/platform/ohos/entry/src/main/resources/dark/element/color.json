@@ -2,7 +2,27 @@
   "color": [
     {
       "name": "start_window_background",
-      "value": "#0B0B0B"
+      "value": "#1F1F23"
+    },
+    {
+      "name": "widget_bg",
+      "value": "#1D1D1D"
+    },
+    {
+      "name": "widget_text",
+      "value": "#E8E8E8"
+    },
+    {
+      "name": "widget_muted",
+      "value": "#8A8A8A"
+    },
+    {
+      "name": "widget_accent",
+      "value": "#E8821C"
+    },
+    {
+      "name": "widget_rule",
+      "value": "#2A2A2A"
     }
   ]
 }

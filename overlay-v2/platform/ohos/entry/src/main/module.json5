@@ -18,7 +18,7 @@
         "description": "$string:EntryAbility_desc",
         "icon": "$media:icon",
         "label": "$string:EntryAbility_label",
-        "startWindowIcon": "$media:icon",
+        "startWindowIcon": "$media:start_window_icon",
         "startWindowBackground": "$color:start_window_background",
         "exported": true,
         // 长时任务：回复进行中把 App 留在后台（hermes/turn_keepalive）。
@@ -48,12 +48,28 @@
         ]
       }
     ],
+    "extensionAbilities": [
+      {
+        "name": "CounterFormAbility",
+        "srcEntry": "./ets/counterform/CounterFormAbility.ets",
+        "description": "$string:CounterFormAbility_desc",
+        "type": "form",
+        "metadata": [
+          {
+            "name": "ohos.extension.form",
+            "resource": "$profile:form_config"
+          }
+        ]
+      }
+    ],
     "requestPermissions": [
       {"name" :  "ohos.permission.INTERNET"},
       {"name" :  "ohos.permission.GET_NETWORK_INFO"},
       {"name" :  "ohos.permission.GET_WIFI_INFO"},
       {"name" :  "ohos.permission.VIBRATE"},
       {"name" :  "ohos.permission.KEEP_BACKGROUND_RUNNING"},
+      {"name" :  "ohos.permission.PRIVACY_WINDOW"},
+      {"name" :  "ohos.permission.PUBLISH_AGENT_REMINDER"},
       {
         "name": "ohos.permission.READ_PASTEBOARD",
         "reason": "$string:perm_pasteboard_reason",

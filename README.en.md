@@ -23,8 +23,7 @@ native plugins, permissions, resources and build scripts on top of it.
 
 ## Features
 
-- Connect to your own Hermes instance (LAN, private network, Tailscale, ...):
-  Hermes Dashboard REST + WebSocket, plus an SSH channel
+- Connect to your own Hermes instance: Hermes Dashboard REST + WebSocket, an SSH channel, and an in-app tsnet node that joins your Tailscale network without the system VPN
 - Sessions and chat, approvals (approve / deny / answer questions)
 - Attachments (images, files), system speech recognition, clipboard
 - Hermes pages: board, cron jobs, skills, memory, models, ...
@@ -47,25 +46,23 @@ not a device screenshot): 2×2 "Status" (needs you / idle), 2×4 "Status · New"
 
 ## What we added on top of upstream
 
-- **HarmonyOS platform layer** (`overlay-v2/platform/ohos/`): native plugins (notifications, share, QR scanner, gallery/camera, save-to-device, secure storage, speech recognition & TTS, recording, audio playback, background keep-alive, Home Widget data bridge, document preview, logging, ...), `EntryAbility`, permissions, resources, our own `libsqlite3.so` build.
-- **Patches** (`overlay-v2/patches/0001–0014`): platform UI branches, reconnect retry, approval compatibility, theme, voice, branding, licences, cn.bing default search, diagnostics, background keep-alive/socket/network, attachment fallback.
-- **Done later** (not merged back into this repo snapshot yet; coming with the next update):
-  - **built-in tsnet node**: Tailscale node compiled into `libhermes_tsnet.so`, so the phone can connect without the system VPN;
-  - **home-screen service cards**: 2×2 / 2×4 "Status", "Status · New", "New" (five forms);
-  - the **"reply ring" app icon** and the Counter brand;
-  - other fixes from this batch.
-- **Chinese copy and terminology**, the "Counter" product name, switching in-app search to cn.bing.com and similar localisation work.
+- **HarmonyOS platform layer** (`overlay-v2/platform/ohos/`): native plugins (notifications, share, QR scanner, gallery/camera, save-to-device, secure storage, speech recognition & TTS, recording, audio playback, background keep-alive, Home Widget data bridge, home-screen service cards, document preview, logging, ...), `EntryAbility`, permissions, resources, our own `libsqlite3.so` build.
+- **In-app tsnet node** (`overlay-v2/native/tsnet/` + `libhermes_tsnet.so`): a Tailscale userspace node and local proxy inside the phone, so you can reach your instance without the system VPN.
+- **Patches** (`overlay-v2/patches/0001–0015`): platform UI branches, reconnect retry, approval compatibility, theme, voice, branding, licences, cn.bing default search, diagnostics, background keep-alive/socket/network, attachment fallback, plus the post 12-13 batch (connection truth, preloading, privacy page, card data, ...).
+- **Brand**: the Counter name, the "reply ring" icon (two dialogue arcs and a dot) and matching copy; app icon, splash and about page are ours.
+- **Chinese copy and terminology**, switching in-app search to cn.bing.com and similar localisation work.
 - Our changes are released under **GPL-3.0-only** as well.
 
 ## What is here
 
 ```
 overlay-v2/
-  platform/ohos/     our native plugins, permissions, resources, libsqlite3.so
+  platform/ohos/     our native plugins, permissions, resources, libsqlite3.so, libhermes_tsnet.so
+  native/tsnet/      Go source and build script for the tsnet node
   patches/           one patch per concern (why and drop conditions in meta.yaml)
   tools/             apply_overlay.py, bootstrap_ohos.py, branding.py, ...
   BASE               pinned upstream commit
-docs/                verification and audit notes, preview images
+docs/                verification / audit notes, preview images, product research
 ```
 
 The `ohos/` shell itself is **generated** by the OHOS Flutter toolchain and is
@@ -92,28 +89,20 @@ artifact, not committed here.
 
 ## Status (2026-12-17)
 
-- The `overlay-v2` snapshot in this repo is from **2026-12-13** (patches 0001–0014).
-- Later device work (built-in tsnet node, home-screen service cards, ...) is
-  **not merged back into the overlay yet**; it will land in the next update.
-- Binaries only go to GitHub Releases, never into git.
+`overlay-v2` is at patch 0015 and includes the changes up to 2026-12-17
+(in-app tsnet node, home-screen service cards, the reply-ring icon, ...).
+Binaries only go to GitHub Releases, never into git.
 
-## "Running Hermes locally on the phone" (planned exploration)
+## Roadmap
 
-Right now Counter is a **client**: everything runs on the Hermes machine you
-connect to. Next we want to try running Hermes itself on the phone.
+- Keep what we have solid: bug fixes, following upstream releases.
+- Maybe, later on, try running Hermes directly on the phone (still researching, not started).
+- See [`docs/调研.md`](docs/调研.md) for the comparable products we looked at.
 
-Known so far (researched, no code yet):
+## Feedback and contributions
 
-- Third-party HarmonyOS apps **cannot fork/exec subprocesses**, so the Android
-  route (Termux + proot + Ubuntu) does not carry over, and there is no systemd;
-  background apps get frozen by the system.
-- Possible paths: embed CPython as a `.so` through ArkTS/NAPI and run the
-  Hermes core in-process; or boot a tiny Linux VM inside the app. Neither has
-  been verified.
-- Even if it works, its ceiling is "a chat client with its own runtime" - it
-  cannot replace an always-on machine.
-- When work starts it will show up on a branch and in a Release; no timeline
-  promised until then.
+This is a **personal side project by an individual developer** with limited
+capacity; **no guarantee it is bug-free**. Issues and pull requests are welcome.
 
 ## Security
 

@@ -1,5 +1,5 @@
 /*
- * Hermes Console · 鸿蒙媒体/文件选择实现
+ * Counter · HarmonyOS media/file picker implementation
  *
  * 接的是两个第三方插件的**默认 MethodChannel 协议**：
  *   image_picker  -> 'plugins.flutter.io/image_picker'

@@ -48,3 +48,13 @@
   upstream: 上游默认 www.google.com；无地区开关。
   drop_when: 上游提供可配置搜索引擎或地区默认。
   conflict_risk: in_app_browser_policy.dart；test/browser_address_bar_test.dart
+
+- id: refresh-20261217
+  file: 0015-refresh-20261217.patch
+  why: >-
+    2026-12-13 之后的改动汇总：应用内 tsnet 节点与本地代理、连接状态与真值、
+    预加载/缓存、隐私页与安全、品牌与应答环图标、桌面卡片数据桥等。
+  upstream: 上游 v1.5.0 没有这些；以后上游更新时按文件逐项对照。
+  drop_when: 随上游更新拆成独立主题或删除。
+  conflict_risk: lib/ 多个文件、assets/、android 资源、test/、pubspec.yaml、README.md
+
