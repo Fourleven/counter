@@ -58,7 +58,7 @@ overlay-v2/
   patches/           一个补丁管一件事（meta.yaml 里写了原因和 drop 条件）
   tools/             贴层 apply_overlay.py、生成壳 bootstrap_ohos.py、品牌 branding.py 等
   BASE               固定的上游 commit
-docs/                验证、审计记录、预览图、同类产品调研
+docs/                验证、审计记录、预览图
 ```
 
 `ohos/` 这个壳本身是 OHOS Flutter 工具链**生成**的，不入库；仓库只存我们自己的
@@ -88,9 +88,7 @@ python3 counter/overlay-v2/tools/apply_overlay.py console-1.5 --build
 
 ## 路线
 
-- 先把手上的用稳：修 bug，跟着上游的版本走。
-- 以后可能试试让 Hermes 直接在手机上本地跑（还在调研，没开始）。
-- 调研过的同类产品和一些想法见 [`docs/调研.md`](docs/调研.md)。
+先把手上的用稳：修 bug，跟着上游的版本走。以后可能试试让 Hermes 直接在手机上本地跑（还在调研，没开始）。
 
 ## 反馈与贡献
 

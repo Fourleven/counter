@@ -62,7 +62,7 @@ overlay-v2/
   patches/           one patch per concern (why and drop conditions in meta.yaml)
   tools/             apply_overlay.py, bootstrap_ohos.py, branding.py, ...
   BASE               pinned upstream commit
-docs/                verification / audit notes, preview images, product research
+docs/                verification / audit notes, preview images
 ```
 
 The `ohos/` shell itself is **generated** by the OHOS Flutter toolchain and is
@@ -95,9 +95,7 @@ Binaries only go to GitHub Releases, never into git.
 
 ## Roadmap
 
-- Keep what we have solid: bug fixes, following upstream releases.
-- Maybe, later on, try running Hermes directly on the phone (still researching, not started).
-- See [`docs/调研.md`](docs/调研.md) for the comparable products we looked at.
+Keep what we have solid (bug fixes, following upstream releases); maybe later on, try running Hermes directly on the phone (still researching, not started).
 
 ## Feedback and contributions
 
