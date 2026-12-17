@@ -33,6 +33,10 @@ native plugins, permissions, resources and build scripts on top of it.
 
 ## Preview
 
+![Counter screens](docs/images/screens.png)
+
+Four rendered screens (not device screenshots): Home, Chat, Approval, Settings.
+
 ![Home-screen service cards](docs/images/cards.png)
 
 Service cards rendered from the app's colours and font scale (rendered image,
