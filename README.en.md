@@ -22,6 +22,24 @@ instance (on a PC, server or LAN machine) and use its sessions, approvals,
 attachments, boards and cron jobs from the phone, plus HarmonyOS native
 pieces such as notifications, share, QR scanning and secure storage.
 
+## Sources and acknowledgements
+
+- **Upstream**: [`xP3ta/hermes-console`](https://github.com/xP3ta/hermes-console) **v1.5.0** (GPL-3.0-only) — the application itself, a community client for Hermes Agent; Hermes Agent itself is [`NousResearch/hermes-agent`](https://github.com/NousResearch/hermes-agent).
+- Earlier sources inherited by upstream (e.g. `rusty4444/hermes-android`) and third-party libraries / assets are credited in `NOTICE`, `THIRD_PARTY_NOTICES.md`, `LICENSES/` and `ASSET_PROVENANCE.md`.
+- No affiliation with Hermes / hermes-console; not an official product.
+
+## What we added on top of upstream
+
+- **HarmonyOS platform layer** (`overlay-v2/platform/ohos/`): native plugins (notifications, share, QR scanner, gallery/camera, save-to-device, secure storage, speech recognition & TTS, recording, audio playback, background keep-alive, Home Widget data bridge, document preview, logging, ...), `EntryAbility`, permissions, resources, our own `libsqlite3.so` build.
+- **Patches** (`overlay-v2/patches/0001–0014`): platform UI branches, reconnect retry, approval compatibility, theme, voice, branding, licences, cn.bing default search, diagnostics, background keep-alive/socket/network, attachment fallback.
+- **Done later** (not merged back into this repo snapshot yet; coming with the next update):
+  - **built-in tsnet node**: Tailscale node compiled into `libhermes_tsnet.so`, so the phone can connect without the system VPN;
+  - **home-screen service cards**: 2×2 / 2×4 "Status", "Status · New", "New" (five forms);
+  - the **"reply ring" app icon** and the Counter brand;
+  - other fixes from this batch.
+- **Chinese copy and terminology**, the "Counter" product name, switching in-app search to cn.bing.com and similar localisation work.
+- Our changes are released under **GPL-3.0-only** as well.
+
 ## What is here
 
 ```

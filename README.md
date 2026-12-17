@@ -16,6 +16,24 @@ Counter 是 [`xP3ta/hermes-console`](https://github.com/xP3ta/hermes-console) �
 Counter 是 Hermes Agent 的手机客户端：连上你自己的 Hermes 实例（在电脑、服务器或内网机器上），
 在手机上用它的会话、审批、附件、看板、定时任务，以及鸿蒙的通知、分享、扫码、安全存储等原生能力。
 
+## 来源与致谢
+
+- **上游**：[`xP3ta/hermes-console`](https://github.com/xP3ta/hermes-console) **v1.5.0**（GPL-3.0-only）—— 应用本体，一个 Hermes Agent 的社区客户端；Hermes Agent 本身是 [`NousResearch/hermes-agent`](https://github.com/NousResearch/hermes-agent)。
+- 更早的来源（上游从 `rusty4444/hermes-android` 等继承的部分）、第三方库与素材的许可，见 `NOTICE`、`THIRD_PARTY_NOTICES.md`、`LICENSES/`、`ASSET_PROVENANCE.md`。
+- 与 Hermes / hermes-console 官方没有隶属关系，也不是官方产品。
+
+## 我们在上游之上做了哪些东西
+
+- **鸿蒙平台层**（`overlay-v2/platform/ohos/`）：原生插件（通知、分享、扫码、相册/相机、保存到手机、安全存储、语音识别与 TTS、录音、音频播放、后台保活、Home Widget 数据桥、文档预览、日志等）、`EntryAbility`、权限、资源、自编的 `libsqlite3.so`。
+- **补丁**（`overlay-v2/patches/0001–0014`）：平台 UI 分支、断线重试、审批兼容、主题、语音、品牌、许可证、国内默认搜索、诊断、后台保活/后台 socket/后台网络、附件兜底等。
+- **之后做的**（还没并回本仓库快照，会随下一次更新进来）：
+  - **内置 tsnet 节点**：把 Tailscale 节点编进 `libhermes_tsnet.so`，手机不用开系统 VPN 也能连；
+  - **桌面服务卡片**：2×2 / 2×4 的「状态」「状态 · 创建」「创建」共五项；
+  - **「应答环」应用图标**与 Counter 品牌；
+  - 其它本批修复。
+- **中文文案与术语**、「Counter」这个产品名、把应用内搜索默认改到 cn.bing.com 等本地化改动。
+- 我们自己的改动同样按 **GPL-3.0-only** 授权。
+
 ## 仓库里有什么
 
 ```
