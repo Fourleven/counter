@@ -58,3 +58,11 @@
   drop_when: 随上游更新拆成独立主题或删除。
   conflict_risk: lib/ 多个文件、assets/、android 资源、test/、pubspec.yaml、README.md
 
+- id: about-update-whatsnew
+  file: 0016-about-update-tour-whatsnew.patch
+  why: >-
+    去上游化：关于页指向我们自己的仓库 / 隐私说明 / Releases 并加「检查更新」；
+    设置页品牌字、诊断标题、使用导览用语、此版本新功能都换成 Counter 自己的内容。
+  upstream: 上游 1.5.0 的关于页、更新、导览、新功能文案指向 XPeta Lab / Google Play / 上游社区。
+  drop_when: 上游提供可配置的品牌与更新来源时。
+  conflict_risk: lib/core/screens/about_screen.dart、whats_new、l10n ARB

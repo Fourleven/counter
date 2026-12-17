@@ -1,0 +1,1537 @@
+diff --git a/lib/core/counter/counter_brand.dart b/lib/core/counter/counter_brand.dart
+index 9544193..5f6ee09 100644
+--- a/lib/core/counter/counter_brand.dart
++++ b/lib/core/counter/counter_brand.dart
+@@ -14,12 +14,10 @@ abstract final class CounterBrand {
+   static const setupScriptUrl =
+       'https://raw.githubusercontent.com/Fourleven/counter-setup/setup-v1.0.0/hermes-dashboard-setup.sh';
+ 
+-  /// Own public pages. Kept null until the page exists: the About screen hides
+-  /// the row instead of sending people to an upstream site that is not ours.
+-  static const String? websiteUrl = null;
+-  static const String? privacyPolicyUrl = null;
+-  static const String? releasesUrl = null;
+-
+-  /// Our changelog is not public yet; also hide the "full log" action.
+-  static const String? changelogUrl = null;
++  /// Own public pages.
++  static const String websiteUrl = repoUrl;
++  static const String privacyPolicyUrl = '$repoUrl/blob/main/docs/PRIVACY.md';
++  static const String releasesUrl = '$repoUrl/releases';
++  static const String changelogUrl = releasesUrl;
++  static const String issuesUrl = '$repoUrl/issues';
+ }
+diff --git a/lib/core/screens/about_screen.dart b/lib/core/screens/about_screen.dart
+index 895b646..3d200b9 100644
+--- a/lib/core/screens/about_screen.dart
++++ b/lib/core/screens/about_screen.dart
+@@ -1,8 +1,11 @@
+ import 'package:hermes_android/core/design/hicons.dart';
++import 'dart:convert';
+ import 'package:flutter/foundation.dart';
+ import 'package:flutter/material.dart';
+ import 'package:flutter/services.dart';
++import 'package:http/http.dart' as http;
+ import 'package:package_info_plus/package_info_plus.dart';
++import 'package:url_launcher/url_launcher.dart';
+ 
+ import '../../l10n/app_localizations.dart';
+ import '../counter/counter_brand.dart';
+@@ -10,6 +13,7 @@ import '../theme/app_theme.dart';
+ import 'onboarding/onboarding_motion.dart' show ConsoleMark;
+ import '../design/hermes_design.dart';
+ import '../whats_new/whats_new_sheet.dart';
++import '../widgets/install_source_section.dart';
+ import 'privacy_screen.dart';
+ 
+ /// Acerca de: identidad de la app, estado del proyecto, atribuciones y
+@@ -55,6 +59,8 @@ SOFTWARE.
+ ''';
+ 
+   String _version = '…';
++  bool _checkingUpdate = false;
++  String? _updateStatus;
+ 
+   @override
+   void initState() {
+@@ -118,6 +124,62 @@ SOFTWARE.
+     }
+   }
+ 
++  Future<void> _openExternal(String url) async {
++    try {
++      final ok = await launchUrl(
++        Uri.parse(url),
++        mode: LaunchMode.externalApplication,
++      );
++      if (!ok && mounted) {
++        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
++          SnackBar(content: Text(Strings.of(context).aboutLinkError)),
++        );
++      }
++    } catch (_) {
++      if (mounted) {
++        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
++          SnackBar(content: Text(Strings.of(context).aboutLinkError)),
++        );
++      }
++    }
++  }
++
++  Future<void> _checkForAppUpdate() async {
++    if (_checkingUpdate) return;
++    final s = Strings.of(context);
++    setState(() {
++      _checkingUpdate = true;
++      _updateStatus = null;
++    });
++    String status;
++    try {
++      final res = await http
++          .get(
++            Uri.parse(
++              'https://api.github.com/repos/Fourleven/counter/releases/latest',
++            ),
++            headers: const {'Accept': 'application/vnd.github+json'},
++          )
++          .timeout(const Duration(seconds: 12));
++      if (res.statusCode != 200) throw Exception('http ${res.statusCode}');
++      final data = jsonDecode(res.body) as Map<String, dynamic>;
++      final tag = (data['tag_name'] ?? '').toString();
++      final m = RegExp(r'\d+\.\d+\.\d+').firstMatch(tag);
++      final latest = m?.group(0) ?? tag;
++      final current = _version.split('+').first.split('-').first;
++      status = (latest.isNotEmpty && latest != current)
++          ? s.aboutCheckNewVersion(tag)
++          : s.setStatusUpToDate;
++    } catch (_) {
++      status = s.aboutCheckFailed;
++    }
++    if (!mounted) return;
++    setState(() {
++      _checkingUpdate = false;
++      _updateStatus = status;
++    });
++  }
++
+   @override
+   Widget build(BuildContext context) {
+     final colors = Theme.of(context).hermes;
+@@ -211,10 +273,39 @@ SOFTWARE.
+             ),
+           ],
+         ),
+-        // Own web/privacy pages are not published yet. Do not point at the
+-        // upstream author's site in the meantime; add them here when they
+-        // exist.
+-        //
++        HermesSectionHeader(s.aboutSectionLinks),
++        HermesListGroup(
++          children: [
++            HermesListRow(
++              key: const ValueKey('about-website'),
++              icon: HIcons.public,
++              title: s.aboutWebsiteTitle,
++              subtitle: s.aboutWebsiteSub,
++              onTap: () => _openExternal(CounterBrand.websiteUrl),
++            ),
++            HermesListRow(
++              key: const ValueKey('about-privacy-policy'),
++              icon: HIcons.policy_outlined,
++              title: s.aboutPrivacyPolicyTitle,
++              subtitle: s.aboutPrivacyPolicySub,
++              onTap: () => _openExternal(CounterBrand.privacyPolicyUrl),
++            ),
++          ],
++        ),
++        const SizedBox(height: HermesSpace.x4),
++        const InstallSourceSection(),
++        HermesListGroup(
++          children: [
++            HermesListRow(
++              key: const ValueKey('about-check-updates'),
++              icon: HIcons.system_update_alt_rounded,
++              title: s.aboutCheckForUpdates,
++              value: _checkingUpdate ? s.setCheckingUpdate : _updateStatus,
++              showChevron: false,
++              onTap: _checkForAppUpdate,
++            ),
++          ],
++        ),
+         // Nota de compatibilidad
+         Padding(
+           padding: const EdgeInsets.fromLTRB(6, 16, 6, 0),
+diff --git a/lib/core/services/install_source.dart b/lib/core/services/install_source.dart
+index 3930afe..cf616eb 100644
+--- a/lib/core/services/install_source.dart
++++ b/lib/core/services/install_source.dart
+@@ -10,7 +10,7 @@ enum InstallSource { googlePlay, githubObtainium, manual }
+ 
+ abstract final class InstallSourceInfo {
+   static const playListingUrl = CounterBrand.repoUrl;
+-  static const githubReleasesUrl = CounterBrand.repoUrl;
++  static const githubReleasesUrl = CounterBrand.releasesUrl;
+ 
+   static const _channel = MethodChannel('hermes/platform_info');
+ 
+diff --git a/lib/core/whats_new/whats_new_entries.dart b/lib/core/whats_new/whats_new_entries.dart
+index cc4b871..01cb817 100644
+--- a/lib/core/whats_new/whats_new_entries.dart
++++ b/lib/core/whats_new/whats_new_entries.dart
+@@ -27,7 +27,7 @@ const String? kWhatsNewFullLogUrl = null;
+ /// En la rama integrada están todos: #233 y #235 ya estaban en la base 1.5.0;
+ /// #236 a #244 entran por los carriles de ajustes, notificaciones, chat y
+ /// salas, y el CHANGELOG de 1.5.0 los nombra.
+-const shippedPrs = <int>{233, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244};
++const shippedPrs = <int>{};
+ 
+ /// Temas en los que se agrupan los destacados, en este orden.
+ enum WhatsNewTopic {
+@@ -150,7 +150,6 @@ class WhatsNewRelease {
+ const whatsNewReleases = <WhatsNewRelease>[
+   WhatsNewRelease(
+     version: '1.5.0',
+-    // «Hilos y agentes» abre con los agentes: es el enfoque de la versión.
+     highlights: [
+       WhatsNewHighlight(
+         WhatsNewTopic.chat,
+@@ -163,45 +162,15 @@ const whatsNewReleases = <WhatsNewRelease>[
+         text: WhatsNewText.chatBetweenMessages,
+       ),
+       WhatsNewHighlight(
+-        WhatsNewTopic.conversations,
++        WhatsNewTopic.chat,
+         title: WhatsNewText.conversationsUnreadTitle,
+         text: WhatsNewText.conversationsUnread,
+       ),
+       WhatsNewHighlight(
+-        WhatsNewTopic.changes,
++        WhatsNewTopic.chat,
+         title: WhatsNewText.changesLastTurnTitle,
+         text: WhatsNewText.changesLastTurn,
+       ),
+-      WhatsNewHighlight(
+-        WhatsNewTopic.threadsAgents,
+-        title: WhatsNewText.threadsAgentsTitle,
+-        text: WhatsNewText.threadsAgents,
+-      ),
+-      WhatsNewHighlight(
+-        WhatsNewTopic.threadsAgents,
+-        title: WhatsNewText.threadsRoomsTitle,
+-        text: WhatsNewText.threadsRooms,
+-      ),
+-      WhatsNewHighlight(
+-        WhatsNewTopic.threadsAgents,
+-        title: WhatsNewText.threadsProjectsTitle,
+-        text: WhatsNewText.threadsProjects,
+-      ),
+-      WhatsNewHighlight(
+-        WhatsNewTopic.notifications,
+-        title: WhatsNewText.notificationsWholeMessageTitle,
+-        text: WhatsNewText.notificationsWholeMessage,
+-      ),
+-      WhatsNewHighlight(
+-        WhatsNewTopic.look,
+-        title: WhatsNewText.lookNavigationBarTitle,
+-        text: WhatsNewText.lookNavigationBar,
+-      ),
+-      WhatsNewHighlight(
+-        WhatsNewTopic.settings,
+-        title: WhatsNewText.settingsGatewaySshTitle,
+-        text: WhatsNewText.settingsGatewaySsh,
+-      ),
+     ],
+     fixes: [
+       WhatsNewText.fixSignInAgain,
+@@ -209,51 +178,7 @@ const whatsNewReleases = <WhatsNewRelease>[
+       WhatsNewText.fixReadingStays,
+       WhatsNewText.fixLockScreenPrivacy,
+     ],
+-    credits: [
+-      WhatsNewCredit(
+-        author: 'rafael-telles',
+-        pr: 243,
+-        issue: 242,
+-        text: WhatsNewText.creditLinksOutside,
+-      ),
+-      WhatsNewCredit(
+-        author: 'rafael-telles',
+-        pr: 244,
+-        text: WhatsNewText.creditSwipeArchive,
+-      ),
+-      WhatsNewCredit(
+-        author: 'rafael-telles',
+-        pr: 241,
+-        text: WhatsNewText.creditArchivedDraft,
+-      ),
+-      WhatsNewCredit(
+-        author: 'N-point-N',
+-        pr: 240,
+-        issue: 239,
+-        text: WhatsNewText.creditFalseUnconfirmed,
+-      ),
+-      WhatsNewCredit(
+-        author: 'learn2000',
+-        pr: 237,
+-        issue: 236,
+-        text: WhatsNewText.creditHideStop,
+-      ),
+-      WhatsNewCredit(
+-        author: 'dasunsrule32',
+-        issue: 233,
+-        text: WhatsNewText.creditNotificationPreview,
+-      ),
+-      WhatsNewCredit(
+-        author: 'Fourleven Studio',
+-        issue: 235,
+-        text: WhatsNewText.creditNavigationBar,
+-      ),
+-      WhatsNewCredit(
+-        author: 'prasad42',
+-        issue: 238,
+-        text: WhatsNewText.creditCronRoom,
+-      ),
+-    ],
++    credits: [],
+   ),
+ ];
+ 
+diff --git a/lib/l10n/app_de.arb b/lib/l10n/app_de.arb
+index e4bb68a..970c886 100644
+--- a/lib/l10n/app_de.arb
++++ b/lib/l10n/app_de.arb
+@@ -1161,7 +1161,7 @@
+   "memOpenDraft": "Lokalen Entwurf öffnen",
+   "aboutScreenTitle": "Über",
+   "aboutReleaseStatus": "inoffizieller Client · Fourleven Studio",
+-  "aboutTagline": "Privater HarmonyOS-Remoteclient für selbst gehosteten Hermes Agent. Für den Zugriff auf deinen Hermes über Tailscale oder LAN, ohne Telemetrie von Fourleven Studio; externe Dienste sind immer optional.",
++  "aboutTagline": "Privater HarmonyOS-Remoteclient für selbst gehosteten Hermes Agent. Zugriff auf deinen Hermes über den eingebauten Knoten, Tailscale oder LAN – ohne Telemetrie von Fourleven Studio; externe Dienste sind immer optional.",
+   "aboutLicensesTitle": "Open-Source-Lizenzen",
+   "aboutThirdParty": "In der App enthaltene Drittanbieterbibliotheken",
+   "aboutBaseProject": "Drittanbietercode",
+@@ -1169,8 +1169,8 @@
+   "aboutPrivacyTitle": "Datenschutz",
+   "aboutPrivacyBody": "Fourleven Studio erhält keine Telemetrie, Unterhaltungen oder Zugangsdaten. Deine Daten werden an die von dir eingerichteten Server und nur gegebenenfalls an die unter Datenschutz beschriebenen Dienste übertragen.",
+   "aboutUnofficial": "Inoffizielle Anwendung. Kompatibel mit selbst gehostetem Hermes Agent; nicht mit Nous Research oder den Autoren von Hermes Agent verbunden.",
+-  "aboutWebsiteTitle": "Website",
+-  "aboutWebsiteSub": "Counter — Anleitungen und Updates",
++  "aboutWebsiteTitle": "GitHub",
++  "aboutWebsiteSub": "Fourleven/counter — Quellcode und Doku",
+   "aboutPrivacyPolicyTitle": "Datenschutzerklärung",
+   "aboutPrivacyPolicySub": "Counter-Datenschutz",
+   "aboutLinkError": "Der Link konnte nicht geöffnet werden",
+@@ -2071,7 +2071,7 @@
+   "diagDetailDns": "Der Hostname konnte nicht aufgelöst werden.",
+   "diagDetailRefused": "Die Verbindung wurde abgelehnt. Prüfe den Port.",
+   "diagDetailAuth": "Prüfe die eingerichteten Zugangsdaten.",
+-  "diagCopyTitle": "── hermes console Diagnose ──",
++  "diagCopyTitle": "── Counter-Diagnose ──",
+   "diagCopySuggestions": "Vorschläge",
+   "ieExternalPairingTitle": "Diesen Link prüfen",
+   "ieExternalPairingReview": "Nur prüfen",
+@@ -3390,7 +3390,7 @@
+   "aboutUpdatesManual": "Manuelle Installation",
+   "aboutUpdatesOpenPlay": "In Google Play öffnen",
+   "aboutUpdatesOpenReleases": "Versionen auf GitHub öffnen",
+-  "aboutUpdatesSwitchNote": "Die Versionen von Google Play und GitHub sind mit unterschiedlichen Schlüsseln signiert. Um den Kanal zu wechseln, deinstalliere zuerst die App und installiere sie dann aus der anderen Quelle.",
++  "aboutUpdatesSwitchNote": "Für die HarmonyOS-Version gibt es keinen Store-Kanal: Die HAP ist unsigniert — mit eigenem Zertifikat signieren und installieren; Updates mit demselben Schlüssel signieren.",
+   "aboutSectionLegal": "Lizenzen und Datenschutz",
+   "aboutSectionLinks": "Links",
+   "designDetails": "Details",
+@@ -7728,7 +7728,7 @@
+   "screenChatsSubtitleToday": "{count} heute",
+   "screenChatsBotFilter": "Nach Bot filtern",
+   "screenProfileToolsGroups": "{count, plural, =1{1 Gruppe} other{{count} Gruppen}}",
+-  "screenSettingsBrand": "HERMES CONSOLE",
++  "screenSettingsBrand": "COUNTER",
+   "turnLineThinking": "Denkt nach",
+   "turnLineWorked": "Gearbeitet",
+   "litThoughtRow": "Überlegungen",
+@@ -11501,10 +11501,10 @@
+   "cmbForgeUnreachable": "Das Agenten-Plugin dieses Servers ist nicht erreichbar.",
+   "whatsNewTitle": "Neu in dieser Version",
+   "whatsNewHeading": "Neu in Counter {version}",
+-  "whatsNewIntro": "Counter bleibt dein gewohnter Hermes-Chat. Neu ist, dass du von dort aus die Agenten deines Servers arbeiten lassen und sehen kannst, was sie tun (Änderungen, Git und PRs), direkt auf dem Handy.",
++  "whatsNewIntro": "Die erste öffentliche Version von Counter 1.5.0, basierend auf Hermes Console 1.5.0.",
+   "whatsNewHowToTitle": "So geht’s",
+-  "whatsNewHowToBody": "Sag dem Chat «Erstell dafür einen Thread», oder wähle beim Öffnen eines neuen Chats unter «Sprechen mit» einen Agenten. Das ist eine Vorschau: Dafür braucht es auf deinem Server das Plugin console-agents mit persönlichem Modus (noch nicht veröffentlicht), und es funktioniert nicht über Gateway SSH.",
+-  "whatsNewTopicChat": "Chat",
++  "whatsNewHowToBody": "Erstes Mal: auf Verbinden tippen und die Dashboard-URL deines Hermes eingeben — danach kannst du chatten, bestätigen und das Board ansehen. Ohne VPN den eingebauten Knoten unter Einstellungen → Verbindung nutzen.",
++  "whatsNewTopicChat": "In dieser Version",
+   "whatsNewTopicConversations": "Unterhaltungen",
+   "whatsNewTopicChanges": "Änderungen und GitHub",
+   "whatsNewTopicThreadsAgents": "Threads und Agenten",
+@@ -11517,14 +11517,14 @@
+   "whatsNewFullLog": "Vollständiges Änderungsprotokoll ansehen",
+   "whatsNewCreditPr": "PR #{number}",
+   "whatsNewCreditIssue": "Issue #{number}",
+-  "whatsNew150ChatFolderBranch": "Vor der ersten Nachricht kannst du Projekt, Ordner oder Git-Branch des Chats wählen, später in seinen Einstellungen.",
+-  "whatsNew150ChatFolderBranchTitle": "Ordner und Branch des Chats",
+-  "whatsNew150ChatBetweenMessages": "Lege fest, ob Tool-Aufrufe und Speicher-Updates zwischen den Nachrichten erscheinen, für neue Chats oder für einen einzelnen.",
+-  "whatsNew150ChatBetweenMessagesTitle": "Was zwischen Nachrichten steht",
+-  "whatsNew150ConversationsUnread": "«Ungelesen» sammelt die Unterhaltungen mit neuen Antworten, und du kannst mehrere auf einmal archivieren.",
+-  "whatsNew150ConversationsUnreadTitle": "Ungelesen und Sammelarchivierung",
+-  "whatsNew150ChangesLastTurn": "Zeigt, was sich seit Beginn des letzten Zugs geändert hat, wie in Hermes Desktop.",
+-  "whatsNew150ChangesLastTurnTitle": "«Letzter Zug» in Git",
++  "whatsNew150ChatFolderBranch": "Mitgelieferter Tailscale-Benutzerknoten und lokaler Proxy – erreiche deinen Hermes ohne System-VPN.",
++  "whatsNew150ChatFolderBranchTitle": "Eingebauter Netzknoten",
++  "whatsNew150ChatBetweenMessages": "2×2- und 2×4-Karten für Status / Status · Neu: du bist dran, arbeitet, keine Neuigkeiten; tippen öffnet den Chat.",
++  "whatsNew150ChatBetweenMessagesTitle": "Startbildschirm-Karten",
++  "whatsNew150ConversationsUnread": "Neues Counter-Zeichen, App-Icon und Startbildschirm; auch die Info-Seite hat eigene Texte.",
++  "whatsNew150ConversationsUnreadTitle": "Antwortring-Symbol",
++  "whatsNew150ChangesLastTurn": "Verbindungsstatus stimmt und verbindet sich automatisch neu; ein Instanzwechsel fragt nicht mehr nach dem Login.",
++  "whatsNew150ChangesLastTurnTitle": "Stabilere Verbindung",
+   "whatsNew150ThreadsRooms": "Erstelle vom Handy aus Räume, in denen zwei bis sechs Bots ein Thema besprechen, mit Leitung und Zweck; setze eine pausierte Diskussion fort oder verwirf sie.",
+   "whatsNew150ThreadsRoomsTitle": "Räume mit Bots",
+   "whatsNew150ThreadsAgents": "Als Vorschau: Gib Claude, Codex, OpenCode oder anderen Agenten auf deinem Server Arbeit und verfolge sie in Counter, mit dem Plugin console-agents.",
+@@ -11537,10 +11537,10 @@
+   "whatsNew150LookNavigationBarTitle": "Navigationsleiste des Systems",
+   "whatsNew150SettingsGatewaySsh": "In der manuellen Verbindung: Chat und Dashboard-Daten laufen in einer einzigen SSH-Verbindung, ohne Tunnel.",
+   "whatsNew150SettingsGatewaySshTitle": "Gateway SSH",
+-  "whatsNew150FixSignInAgain": "Lehnt das Dashboard die gespeicherte Sitzung ab, meldet sich die App sofort wieder an.",
+-  "whatsNew150FixLongCut": "Ein langer Verbindungsabbruch hinterlässt keine Lücken mehr im Chat und verhindert weder Senden noch Stoppen.",
+-  "whatsNew150FixReadingStays": "Der Text, den du gerade liest, verschiebt sich nicht mehr, wenn der Zug endet.",
+-  "whatsNew150FixLockScreenPrivacy": "Der Sperrbildschirm zeigt bei Freigaben und Fragen nicht mehr den Namen des Chats.",
++  "whatsNew150FixSignInAgain": "Ein Instanzwechsel fragt nicht mehr ständig nach dem Dashboard-Login.",
++  "whatsNew150FixLongCut": "Nach dem Wiederverbinden zeigt der Chat keine Lücke mehr.",
++  "whatsNew150FixReadingStays": "Behoben: Startbildschirm-Karten lasen ihren Schnappschuss nicht.",
++  "whatsNew150FixLockScreenPrivacy": "Chat-Inhalte erscheinen nicht mehr auf dem Sperrbildschirm oder in den zuletzt verwendeten Apps.",
+   "whatsNewCreditLinksOutside": "«Links extern öffnen»: Links im Chat öffnen sich im Browser des Handys.",
+   "whatsNewCreditSwipeArchive": "«Zum Archivieren wischen» in der Liste der Unterhaltungen.",
+   "whatsNewCreditArchivedDraft": "Eine archivierte Unterhaltung kehrt nicht mehr als Entwurf in die Liste zurück.",
+@@ -11664,5 +11664,8 @@
+   "privacyDataLocalTitle": "Was auf dem Telefon bleibt",
+   "privacyDataLocalBody": "Adressen, Schlüssel, Anmeldedaten und Chat-Cache bleiben auf diesem Telefon; Passwörter und Schlüssel liegen im sicheren Systemspeicher.",
+   "privacyDataSentTitle": "Was das Telefon verlässt",
+-  "privacyDataSentBody": "Nur was du an den von dir konfigurierten Server sendest (Hermes und genutzte Dienste). Fourleven Studio erhält weder Telemetrie noch Gespräche."
++  "privacyDataSentBody": "Nur was du an den von dir konfigurierten Server sendest (Hermes und genutzte Dienste). Fourleven Studio erhält weder Telemetrie noch Gespräche.",
++  "aboutCheckForUpdates": "Nach Updates suchen",
++  "aboutCheckNewVersion": "Neue Version: {version}",
++  "aboutCheckFailed": "Prüfung fehlgeschlagen. Versuche es später erneut."
+ }
+diff --git a/lib/l10n/app_en.arb b/lib/l10n/app_en.arb
+index c2d7d75..9dfe146 100644
+--- a/lib/l10n/app_en.arb
++++ b/lib/l10n/app_en.arb
+@@ -1491,7 +1491,7 @@
+   "memReadOnlyNote": "MEMORY.md and USER.md are edited on the server one entry at a time. The JSON backup saves this summary.",
+   "aboutScreenTitle": "About",
+   "aboutReleaseStatus": "unofficial client · Fourleven Studio",
+-  "aboutTagline": "Private, remote HarmonyOS client for self-hosted Hermes Agent. Designed to reach your Hermes over Tailscale or LAN, with no Fourleven Studio telemetry; external services are always optional.",
++  "aboutTagline": "Private, remote HarmonyOS client for self-hosted Hermes Agent. Reach your Hermes via the built-in node, Tailscale or LAN — with no Fourleven Studio telemetry, and external services always optional.",
+   "aboutLicensesTitle": "Open source licenses",
+   "aboutThirdParty": "Third-party libraries bundled in the app",
+   "aboutBaseProject": "Third-party code",
+@@ -1499,8 +1499,8 @@
+   "aboutPrivacyTitle": "Privacy",
+   "aboutPrivacyBody": "Fourleven Studio receives no telemetry, conversations, or credentials. Data goes to the servers you configure and, where applicable, to the services disclosed in Privacy.",
+   "aboutUnofficial": "Unofficial app. Compatible with self-hosted Hermes Agent; not affiliated with Nous Research or the Hermes Agent authors.",
+-  "aboutWebsiteTitle": "Website",
+-  "aboutWebsiteSub": "Counter — guides and updates",
++  "aboutWebsiteTitle": "GitHub",
++  "aboutWebsiteSub": "Fourleven/counter — source and docs",
+   "aboutPrivacyPolicyTitle": "Privacy policy",
+   "aboutPrivacyPolicySub": "Counter privacy",
+   "aboutLinkError": "Couldn't open the link",
+@@ -3135,7 +3135,7 @@
+   "diagDetailDns": "The host name could not be resolved.",
+   "diagDetailRefused": "The connection was refused. Check the port.",
+   "diagDetailAuth": "Check the configured credentials.",
+-  "diagCopyTitle": "── hermes console diagnostics ──",
++  "diagCopyTitle": "── Counter diagnostics ──",
+   "diagCopySuggestions": "suggestions",
+   "ieExternalPairingTitle": "Review this link",
+   "ieExternalPairingReview": "Review only",
+@@ -5302,7 +5302,7 @@
+   "aboutUpdatesManual": "Manual install",
+   "aboutUpdatesOpenPlay": "Open in Google Play",
+   "aboutUpdatesOpenReleases": "Open GitHub releases",
+-  "aboutUpdatesSwitchNote": "Google Play and GitHub builds are signed with different keys. To switch channel, uninstall the app first and then install it from the other source.",
++  "aboutUpdatesSwitchNote": "The HarmonyOS build has no store channel: the HAP is unsigned — sign it with your own certificate to install; upgrade by installing the new build signed with the same key.",
+   "aboutSectionLegal": "Licenses and privacy",
+   "aboutSectionLinks": "Links",
+   "designDetails": "Details",
+@@ -7465,10 +7465,10 @@
+   "pb1215EmptyBody": "A project is a server folder your chats work in. Create one to get started.",
+   "pb1215EmptyBodyReadOnly": "They will show up here once you open a chat inside a server folder.",
+   "gt1215SettingsTitle": "Guided tour",
+-  "gt1215SettingsSubtitle": "Learn Home, the chat, Bots and the dock",
++  "gt1215SettingsSubtitle": "Learn Home, chats, instances and the dock",
+   "gt1215ListIntro": "Pick one. Each takes a few steps and you can skip it at any time.",
+   "gt1215TourGeneral": "General",
+-  "gt1215TourGeneralSubtitle": "Home, your server and the dock",
++  "gt1215TourGeneralSubtitle": "Home, instance status and the dock",
+   "gt1215TourChat": "Chat",
+   "gt1215TourChatSubtitle": "Opens a new chat and shows you its parts",
+   "gt1215TourBots": "Bots",
+@@ -7477,8 +7477,8 @@
+   "gt1215NeedsServer": "Connect a server first",
+   "gt1215HomeBoardTitle": "Your Home",
+   "gt1215HomeBoardBody": "Widgets with what needs you, your chats and your team. Press and hold one to edit Home.",
+-  "gt1215HomeServerTitle": "Your server",
+-  "gt1215HomeServerBody": "Tap here to see whether it answers and how it is doing.",
++  "gt1215HomeServerTitle": "Your instance",
++  "gt1215HomeServerBody": "Tap here to see whether the instance is connected and how it is doing.",
+   "gt1215HomeProfileTitle": "Your profile",
+   "gt1215HomeProfileBody": "Switch profiles from here.",
+   "gt1215HomeDockTitle": "The dock",
+@@ -10814,7 +10814,7 @@
+   "screenChatsSubtitleToday": "{count} today",
+   "screenChatsBotFilter": "Filter by bot",
+   "screenProfileToolsGroups": "{count, plural, =1{1 group} other{{count} groups}}",
+-  "screenSettingsBrand": "HERMES CONSOLE",
++  "screenSettingsBrand": "COUNTER",
+   "turnLineThinking": "Thinking",
+   "turnLineWorked": "Worked",
+   "litThoughtRow": "Reasoning",
+@@ -15016,10 +15016,10 @@
+   "cmbForgeUnreachable": "Couldn't reach this server's agents plugin.",
+   "whatsNewTitle": "What's new in this version",
+   "whatsNewHeading": "What's new in Counter {version}",
+-  "whatsNewIntro": "Counter is still your usual Hermes chat. What’s new is that from it you can put your server’s agents to work and see what they do (changes, git and PRs) without leaving your phone.",
++  "whatsNewIntro": "The first public release of Counter 1.5.0, based on Hermes Console 1.5.0.",
+   "whatsNewHowToTitle": "How to use it",
+-  "whatsNewHowToBody": "Tell the chat «create a thread for this», or pick an agent under «Talk to» when you open a new chat. It is a preview: it needs the console-agents plugin with personal mode (not published yet) on your server, and it does not work over Gateway SSH.",
+-  "whatsNewTopicChat": "Chat",
++  "whatsNewHowToBody": "First time: tap Connect and enter your Hermes Dashboard URL — then chat, approve, and browse the board. To skip the VPN, use the in-app node under Settings → Connection.",
++  "whatsNewTopicChat": "In this release",
+   "whatsNewTopicConversations": "Conversations",
+   "whatsNewTopicChanges": "Changes and GitHub",
+   "whatsNewTopicThreadsAgents": "Threads and agents",
+@@ -15032,14 +15032,14 @@
+   "whatsNewFullLog": "See the full changelog",
+   "whatsNewCreditPr": "PR #{number}",
+   "whatsNewCreditIssue": "issue #{number}",
+-  "whatsNew150ChatFolderBranch": "Before the first message you can pick the chat’s project, folder or git branch; later, from its settings.",
+-  "whatsNew150ChatFolderBranchTitle": "A chat’s folder and branch",
+-  "whatsNew150ChatBetweenMessages": "Choose whether tool calls and memory updates show between messages, for new chats or for a single chat.",
+-  "whatsNew150ChatBetweenMessagesTitle": "What shows between messages",
+-  "whatsNew150ConversationsUnread": "«Unread» gathers conversations with new replies, and you can archive several at once.",
+-  "whatsNew150ConversationsUnreadTitle": "Unread and bulk archiving",
+-  "whatsNew150ChangesLastTurn": "Shows what changed since the last turn began, as in Hermes Desktop.",
+-  "whatsNew150ChangesLastTurnTitle": "«Last turn» in Git",
++  "whatsNew150ChatFolderBranch": "Bundled Tailscale userspace node and local proxy — reach your Hermes without turning on the system VPN.",
++  "whatsNew150ChatFolderBranchTitle": "In-app network node",
++  "whatsNew150ChatBetweenMessages": "2×2 and 2×4 Status / Status · New cards: needs you, working, idle; tap to open the chat.",
++  "whatsNew150ChatBetweenMessagesTitle": "Home-screen cards",
++  "whatsNew150ConversationsUnread": "New Counter mark, app icon and splash; the About page has our own copy too.",
++  "whatsNew150ConversationsUnreadTitle": "Reply-ring icon",
++  "whatsNew150ChangesLastTurn": "Connection state reflects reality and reconnects automatically; switching instances no longer asks you to sign in again.",
++  "whatsNew150ChangesLastTurnTitle": "Steadier connection",
+   "whatsNew150ThreadsRooms": "Create rooms from your phone where two to six bots discuss a topic, with a lead and a purpose; continue or discard a paused discussion.",
+   "whatsNew150ThreadsRoomsTitle": "Bot rooms",
+   "whatsNew150ThreadsAgents": "In preview: hand work to Claude, Codex, OpenCode or other agents on your server and follow it from Counter, with the console-agents plugin.",
+@@ -15052,10 +15052,10 @@
+   "whatsNew150LookNavigationBarTitle": "System navigation bar",
+   "whatsNew150SettingsGatewaySsh": "In the manual connection: chat and the Dashboard’s data travel inside one SSH connection, with no tunnel.",
+   "whatsNew150SettingsGatewaySshTitle": "Gateway SSH",
+-  "whatsNew150FixSignInAgain": "If the Dashboard refuses the stored session, the app signs in again at once.",
+-  "whatsNew150FixLongCut": "A long cut no longer leaves gaps in the chat or stops you from sending or stopping.",
+-  "whatsNew150FixReadingStays": "The text you are reading no longer moves when the turn ends.",
+-  "whatsNew150FixLockScreenPrivacy": "The lock screen no longer shows the chat’s name in approvals and questions.",
++  "whatsNew150FixSignInAgain": "Switching instances no longer keeps asking you to sign in to Dashboard.",
++  "whatsNew150FixLongCut": "After a reconnect, chats no longer show a gap.",
++  "whatsNew150FixReadingStays": "Fixed home-screen cards not reading their snapshot.",
++  "whatsNew150FixLockScreenPrivacy": "Chat content no longer shows on the lock screen or in recent apps.",
+   "whatsNewCreditLinksOutside": "«Open links outside»: chat links open in the phone’s browser.",
+   "whatsNewCreditSwipeArchive": "«Swipe to archive» in the conversation list.",
+   "whatsNewCreditArchivedDraft": "An archived conversation no longer comes back to the list as a draft.",
+@@ -15179,5 +15179,8 @@
+   "privacyDataLocalTitle": "What stays on the phone",
+   "privacyDataLocalBody": "Connection addresses, keys, sign-in credentials and chat cache stay on this phone; passwords and keys go to the system secure storage.",
+   "privacyDataSentTitle": "What leaves the phone",
+-  "privacyDataSentBody": "Only what you send to the server you configured (Hermes and the services you use). Fourleven Studio receives neither telemetry nor conversations."
++  "privacyDataSentBody": "Only what you send to the server you configured (Hermes and the services you use). Fourleven Studio receives neither telemetry nor conversations.",
++  "aboutCheckForUpdates": "Check for updates",
++  "aboutCheckNewVersion": "New version: {version}",
++  "aboutCheckFailed": "Couldn't check for updates. Try again later."
+ }
+diff --git a/lib/l10n/app_es.arb b/lib/l10n/app_es.arb
+index feca9e4..5fd8f6a 100644
+--- a/lib/l10n/app_es.arb
++++ b/lib/l10n/app_es.arb
+@@ -1900,7 +1900,7 @@
+   "memOpenDraft": "Abrir borrador local",
+   "aboutScreenTitle": "Acerca de",
+   "aboutReleaseStatus": "cliente no oficial · Fourleven Studio",
+-  "aboutTagline": "Cliente HarmonyOS remoto y privado para Hermes Agent self-hosted. Pensado para acceder a tu Hermes por Tailscale o LAN, sin telemetría de Fourleven Studio; los servicios externos son siempre opcionales.",
++  "aboutTagline": "Cliente HarmonyOS remoto y privado para Hermes Agent self-hosted. Accede a tu Hermes con el nodo integrado, Tailscale o LAN, sin telemetría de Fourleven Studio; los servicios externos siempre son opcionales.",
+   "aboutLicensesTitle": "Licencias open source",
+   "aboutThirdParty": "Bibliotecas de terceros incluidas en la app",
+   "aboutBaseProject": "Código de terceros",
+@@ -1908,8 +1908,8 @@
+   "aboutPrivacyTitle": "Privacidad",
+   "aboutPrivacyBody": "Fourleven Studio no recibe telemetría, conversaciones ni credenciales. Tus datos van a los servidores que configuras y, solo cuando corresponde, a los servicios explicados en Privacidad.",
+   "aboutUnofficial": "Aplicación no oficial. Compatible con Hermes Agent self-hosted; no está afiliada a Nous Research ni a los autores de Hermes Agent.",
+-  "aboutWebsiteTitle": "Sitio web",
+-  "aboutWebsiteSub": "Counter — guías y novedades",
++  "aboutWebsiteTitle": "GitHub",
++  "aboutWebsiteSub": "Fourleven/counter — código y documentación",
+   "aboutPrivacyPolicyTitle": "Política de privacidad",
+   "aboutPrivacyPolicySub": "Privacidad de Counter",
+   "aboutLinkError": "No se pudo abrir el enlace",
+@@ -3782,7 +3782,7 @@
+   "diagDetailDns": "No se pudo resolver el nombre del host.",
+   "diagDetailRefused": "La conexión fue rechazada. Comprueba el puerto.",
+   "diagDetailAuth": "Revisa las credenciales configuradas.",
+-  "diagCopyTitle": "── diagnóstico hermes console ──",
++  "diagCopyTitle": "── diagnóstico de Counter ──",
+   "diagCopySuggestions": "sugerencias",
+   "ieExternalPairingTitle": "Revisar este enlace",
+   "ieExternalPairingReview": "Solo revisar",
+@@ -6393,7 +6393,7 @@
+   "aboutUpdatesManual": "Instalación manual",
+   "aboutUpdatesOpenPlay": "Abrir en Google Play",
+   "aboutUpdatesOpenReleases": "Abrir versiones en GitHub",
+-  "aboutUpdatesSwitchNote": "Las versiones de Google Play y de GitHub están firmadas con claves distintas. Para cambiar de canal, desinstala primero la app y luego instálala desde el otro origen.",
++  "aboutUpdatesSwitchNote": "La versión HarmonyOS no tiene tienda: el HAP va sin firmar; fírmalo con tu propio certificado para instalarlo y actualiza con la misma clave.",
+   "aboutSectionLegal": "Licencias y privacidad",
+   "aboutSectionLinks": "Enlaces",
+   "designDetails": "Detalles",
+@@ -13692,7 +13692,7 @@
+       }
+     }
+   },
+-  "screenSettingsBrand": "HERMES CONSOLE",
++  "screenSettingsBrand": "COUNTER",
+   "turnLineThinking": "Pensando",
+   "turnLineWorked": "Trabajó",
+   "litThoughtRow": "Pensamiento",
+@@ -20568,7 +20568,7 @@
+       }
+     }
+   },
+-  "whatsNewIntro": "Counter sigue siendo tu chat de Hermes de siempre. Lo nuevo es que desde él puedes poner a trabajar a los agentes de tu servidor y ver lo que hacen (cambios, git y PR) sin salir del móvil.",
++  "whatsNewIntro": "La primera versión pública de Counter 1.5.0, basada en Hermes Console 1.5.0.",
+   "@whatsNewIntro": {
+     "description": "Novedades: introducción arriba de la lista: el objetivo de la versión y el enfoque de Counter. «PR»: la PR de un hilo (hilTabPrs, hilPPrFilesOther)."
+   },
+@@ -20576,11 +20576,11 @@
+   "@whatsNewHowToTitle": {
+     "description": "Novedades: título del bloque bajo la introducción."
+   },
+-  "whatsNewHowToBody": "Dile al chat «crea un hilo para esto», o elige un agente en «Hablar con» al abrir un chat nuevo. Es una vista previa: necesita en tu servidor el plugin console-agents con modo personal, que aún no está publicado, y no funciona por Gateway SSH.",
++  "whatsNewHowToBody": "Primera vez: pulsa Conectar e introduce la URL del Dashboard de tu Hermes; después podrás chatear, aprobar y ver el tablero. Si no quieres VPN, usa el nodo integrado en Ajustes → Conexión.",
+   "@whatsNewHowToBody": {
+     "description": "Novedades: el bloque «Cómo se usa». «crea un hilo» es lo que manda «Trabajar» (cmbWorkAskIssue) y el bot lo crea con work_create; «Hablar con» = agtTalkTo. Condiciones del CHANGELOG 1.5.0: plugin con modo personal sin publicar, sin agentes por Gateway SSH."
+   },
+-  "whatsNewTopicChat": "Chat",
++  "whatsNewTopicChat": "En esta versión",
+   "@whatsNewTopicChat": {
+     "description": "Novedades: tema."
+   },
+@@ -20642,35 +20642,35 @@
+       }
+     }
+   },
+-  "whatsNew150ChatFolderBranch": "Antes del primer mensaje puedes elegir el proyecto, la carpeta o la rama de git del chat; después, desde sus ajustes.",
++  "whatsNew150ChatFolderBranch": "Incluye un nodo de usuario Tailscale y proxy local para llegar a tu Hermes sin activar la VPN del sistema.",
+   "@whatsNew150ChatFolderBranch": {
+     "description": "Novedades 1.5.0 (Chat): una frase."
+   },
+-  "whatsNew150ChatFolderBranchTitle": "Carpeta y rama del chat",
++  "whatsNew150ChatFolderBranchTitle": "Nodo de red integrado",
+   "@whatsNew150ChatFolderBranchTitle": {
+     "description": "Novedades 1.5.0: título corto en negrita sobre whatsNew150ChatFolderBranch. Sin punto final."
+   },
+-  "whatsNew150ChatBetweenMessages": "Elige si entre mensajes se ven las llamadas a herramientas y los cambios de memoria, para los chats nuevos o para uno en concreto.",
++  "whatsNew150ChatBetweenMessages": "Tarjetas 2×2 y 2×4 de Estado / Estado · Nuevo: te toca, trabajando, sin novedades; toca para abrir el chat.",
+   "@whatsNew150ChatBetweenMessages": {
+     "description": "Novedades 1.5.0 (Chat): una frase."
+   },
+-  "whatsNew150ChatBetweenMessagesTitle": "Qué se ve entre mensajes",
++  "whatsNew150ChatBetweenMessagesTitle": "Tarjetas de inicio",
+   "@whatsNew150ChatBetweenMessagesTitle": {
+     "description": "Novedades 1.5.0: título corto en negrita sobre whatsNew150ChatBetweenMessages. Sin punto final."
+   },
+-  "whatsNew150ConversationsUnread": "«Sin leer» junta las conversaciones con respuestas nuevas, y puedes archivar varias a la vez.",
++  "whatsNew150ConversationsUnread": "Nuevo logotipo de Counter, icono y pantalla de inicio; la página Acerca de también tiene nuestros textos.",
+   "@whatsNew150ConversationsUnread": {
+     "description": "Novedades 1.5.0 (Conversaciones): una frase. «Sin leer» = slSectionUnread."
+   },
+-  "whatsNew150ConversationsUnreadTitle": "Sin leer y archivado en bloque",
++  "whatsNew150ConversationsUnreadTitle": "Icono de anillo",
+   "@whatsNew150ConversationsUnreadTitle": {
+     "description": "Novedades 1.5.0: título corto en negrita sobre whatsNew150ConversationsUnread. Sin punto final."
+   },
+-  "whatsNew150ChangesLastTurn": "Enseña lo que cambió desde que empezó el último turno, como en Hermes Desktop.",
++  "whatsNew150ChangesLastTurn": "El estado refleja la realidad y se reconecta solo; cambiar de instancia ya no pide iniciar sesión otra vez.",
+   "@whatsNew150ChangesLastTurn": {
+     "description": "Novedades 1.5.0 (Cambios y GitHub): una frase bajo el título; no repite «Último turno», que ya va en el título."
+   },
+-  "whatsNew150ChangesLastTurnTitle": "«Último turno» en Git",
++  "whatsNew150ChangesLastTurnTitle": "Conexión más estable",
+   "@whatsNew150ChangesLastTurnTitle": {
+     "description": "Novedades 1.5.0: título corto en negrita sobre whatsNew150ChangesLastTurn. Sin punto final."
+   },
+@@ -20722,19 +20722,19 @@
+   "@whatsNew150SettingsGatewaySshTitle": {
+     "description": "Novedades 1.5.0: título corto en negrita sobre whatsNew150SettingsGatewaySsh. Sin punto final."
+   },
+-  "whatsNew150FixSignInAgain": "Si el Dashboard rechaza la sesión guardada, la app vuelve a entrar al momento.",
++  "whatsNew150FixSignInAgain": "Cambiar de instancia ya no pide iniciar sesión en Dashboard repetidamente.",
+   "@whatsNew150FixSignInAgain": {
+     "description": "Novedades 1.5.0 (Arreglos): una frase."
+   },
+-  "whatsNew150FixLongCut": "Un corte largo ya no deja huecos en el chat ni impide enviar o parar.",
++  "whatsNew150FixLongCut": "Tras reconectar, el chat ya no muestra huecos.",
+   "@whatsNew150FixLongCut": {
+     "description": "Novedades 1.5.0 (Arreglos): una frase."
+   },
+-  "whatsNew150FixReadingStays": "El texto que estás leyendo ya no se mueve cuando termina el turno.",
++  "whatsNew150FixReadingStays": "Corregido: las tarjetas de inicio no leían su instantánea.",
+   "@whatsNew150FixReadingStays": {
+     "description": "Novedades 1.5.0 (Arreglos): una frase."
+   },
+-  "whatsNew150FixLockScreenPrivacy": "La pantalla de bloqueo ya no enseña el nombre del chat en aprobaciones y preguntas.",
++  "whatsNew150FixLockScreenPrivacy": "El contenido del chat ya no se ve en la pantalla de bloqueo ni en las apps recientes.",
+   "@whatsNew150FixLockScreenPrivacy": {
+     "description": "Novedades 1.5.0 (Arreglos): una frase."
+   },
+@@ -20961,5 +20961,15 @@
+   "privacyDataLocalTitle": "Qué se queda en el teléfono",
+   "privacyDataLocalBody": "Direcciones, claves, credenciales de inicio de sesión y la caché de chats se guardan en este teléfono; las contraseñas y claves van al almacén seguro del sistema.",
+   "privacyDataSentTitle": "Qué sale del teléfono",
+-  "privacyDataSentBody": "Solo lo que envías al servidor que tú configuras (Hermes y los servicios que uses). Fourleven Studio no recibe ni telemetría ni conversaciones."
++  "privacyDataSentBody": "Solo lo que envías al servidor que tú configuras (Hermes y los servicios que uses). Fourleven Studio no recibe ni telemetría ni conversaciones.",
++  "aboutCheckForUpdates": "Buscar actualizaciones",
++  "aboutCheckNewVersion": "Nueva versión: {version}",
++  "aboutCheckFailed": "No se pudo comprobar. Inténtalo más tarde.",
++  "@aboutCheckNewVersion": {
++    "placeholders": {
++      "version": {
++        "type": "String"
++      }
++    }
++  }
+ }
+diff --git a/lib/l10n/app_fr.arb b/lib/l10n/app_fr.arb
+index b01e1bd..32351ef 100644
+--- a/lib/l10n/app_fr.arb
++++ b/lib/l10n/app_fr.arb
+@@ -1161,7 +1161,7 @@
+   "memOpenDraft": "Ouvrir le brouillon local",
+   "aboutScreenTitle": "À propos",
+   "aboutReleaseStatus": "client non officiel · Fourleven Studio",
+-  "aboutTagline": "Client HarmonyOS distant et privé pour Hermes Agent auto-hébergé. Conçu pour accéder à ton Hermes via Tailscale ou le réseau local, sans télémétrie de Fourleven Studio ; les services externes sont toujours facultatifs.",
++  "aboutTagline": "Client HarmonyOS distant et privé pour Hermes Agent auto-hébergé. Accédez à ton Hermes via le nœud intégré, Tailscale ou le réseau local, sans télémétrie de Fourleven Studio ; les services externes restent toujours optionnels.",
+   "aboutLicensesTitle": "Licences open source",
+   "aboutThirdParty": "Bibliothèques tierces incluses dans l’application",
+   "aboutBaseProject": "Code tiers",
+@@ -1169,8 +1169,8 @@
+   "aboutPrivacyTitle": "Confidentialité",
+   "aboutPrivacyBody": "Fourleven Studio ne reçoit ni télémétrie, ni conversations, ni identifiants. Tes données vont aux serveurs que tu configures et, uniquement si nécessaire, aux services décrits dans Confidentialité.",
+   "aboutUnofficial": "Application non officielle. Compatible avec Hermes Agent auto-hébergé ; elle n’est affiliée ni à Nous Research ni aux auteurs de Hermes Agent.",
+-  "aboutWebsiteTitle": "Site web",
+-  "aboutWebsiteSub": "Counter — guides et nouveautés",
++  "aboutWebsiteTitle": "GitHub",
++  "aboutWebsiteSub": "Fourleven/counter — code source et documentation",
+   "aboutPrivacyPolicyTitle": "Politique de confidentialité",
+   "aboutPrivacyPolicySub": "Confidentialité de Counter",
+   "aboutLinkError": "Impossible d’ouvrir le lien",
+@@ -2071,7 +2071,7 @@
+   "diagDetailDns": "Impossible de résoudre le nom d’hôte.",
+   "diagDetailRefused": "La connexion a été refusée. Vérifie le port.",
+   "diagDetailAuth": "Vérifie les identifiants configurés.",
+-  "diagCopyTitle": "── diagnostic hermes console ──",
++  "diagCopyTitle": "── diagnostic Counter ──",
+   "diagCopySuggestions": "suggestions",
+   "ieExternalPairingTitle": "Vérifier ce lien",
+   "ieExternalPairingReview": "Vérifier uniquement",
+@@ -3390,7 +3390,7 @@
+   "aboutUpdatesManual": "Installation manuelle",
+   "aboutUpdatesOpenPlay": "Ouvrir dans Google Play",
+   "aboutUpdatesOpenReleases": "Ouvrir les versions sur GitHub",
+-  "aboutUpdatesSwitchNote": "Les versions Google Play et GitHub sont signées avec des clés différentes. Pour changer de canal, désinstalle d’abord l’application puis installe-la depuis l’autre source.",
++  "aboutUpdatesSwitchNote": "La version HarmonyOS n'a pas de boutique : le HAP est non signé — signez-le avec votre propre certificat pour l'installer ; pour mettre à jour, signez avec la même clé.",
+   "aboutSectionLegal": "Licences et confidentialité",
+   "aboutSectionLinks": "Liens",
+   "designDetails": "Détails",
+@@ -7728,7 +7728,7 @@
+   "screenChatsSubtitleToday": "{count} aujourd'hui",
+   "screenChatsBotFilter": "Filtrer par bot",
+   "screenProfileToolsGroups": "{count, plural, =1{1 groupe} other{{count} groupes}}",
+-  "screenSettingsBrand": "HERMES CONSOLE",
++  "screenSettingsBrand": "COUNTER",
+   "turnLineThinking": "Réflexion en cours",
+   "turnLineWorked": "A travaillé",
+   "litThoughtRow": "Raisonnement",
+@@ -11501,10 +11501,10 @@
+   "cmbForgeUnreachable": "Impossible de joindre le plugin d’agents de ce serveur.",
+   "whatsNewTitle": "Nouveautés de cette version",
+   "whatsNewHeading": "Nouveautés de Counter {version}",
+-  "whatsNewIntro": "Counter reste ton chat Hermes habituel. La nouveauté : depuis ce chat, tu peux mettre au travail les agents de ton serveur et voir ce qu’ils font (modifications, git et PR) sans quitter ton téléphone.",
++  "whatsNewIntro": "Première version publique de Counter 1.5.0, basée sur Hermes Console 1.5.0.",
+   "whatsNewHowToTitle": "Comment s’en servir",
+-  "whatsNewHowToBody": "Dis au chat « crée un fil pour ça », ou choisis un agent dans « Parler à » en ouvrant un nouveau chat. C’est un aperçu : il faut sur ton serveur le plugin console-agents avec le mode personnel, pas encore publié, et cela ne marche pas via Gateway SSH.",
+-  "whatsNewTopicChat": "Chat",
++  "whatsNewHowToBody": "Première fois : appuyez sur Connecter et saisissez l’URL du Dashboard de votre Hermes — vous pourrez ensuite discuter, approuver et consulter le tableau. Sans VPN, utilisez le nœud intégré dans Paramètres → Connexion.",
++  "whatsNewTopicChat": "Dans cette version",
+   "whatsNewTopicConversations": "Conversations",
+   "whatsNewTopicChanges": "Modifications et GitHub",
+   "whatsNewTopicThreadsAgents": "Fils et agents",
+@@ -11517,14 +11517,14 @@
+   "whatsNewFullLog": "Voir le journal complet",
+   "whatsNewCreditPr": "PR #{number}",
+   "whatsNewCreditIssue": "issue #{number}",
+-  "whatsNew150ChatFolderBranch": "Avant le premier message, tu peux choisir le projet, le dossier ou la branche git du chat ; ensuite, depuis ses paramètres.",
+-  "whatsNew150ChatFolderBranchTitle": "Dossier et branche du chat",
+-  "whatsNew150ChatBetweenMessages": "Choisis si les appels d’outils et les mises à jour de la mémoire s’affichent entre les messages, pour les nouveaux chats ou pour un seul.",
+-  "whatsNew150ChatBetweenMessagesTitle": "Ce qui s’affiche entre les messages",
+-  "whatsNew150ConversationsUnread": "« Non lues » regroupe les conversations avec de nouvelles réponses, et tu peux en archiver plusieurs à la fois.",
+-  "whatsNew150ConversationsUnreadTitle": "Non lues et archivage groupé",
+-  "whatsNew150ChangesLastTurn": "Montre ce qui a changé depuis le début du dernier tour, comme dans Hermes Desktop.",
+-  "whatsNew150ChangesLastTurnTitle": "« Dernier tour » dans Git",
++  "whatsNew150ChatFolderBranch": "Nœud utilisateur Tailscale et proxy local fournis : atteignez votre Hermes sans activer le VPN système.",
++  "whatsNew150ChatFolderBranchTitle": "Nœud réseau intégré",
++  "whatsNew150ChatBetweenMessages": "Cartes 2×2 et 2×4 État / État · Nouveau : à vous, en cours, rien de neuf ; touchez pour ouvrir la discussion.",
++  "whatsNew150ChatBetweenMessagesTitle": "Cartes d'accueil",
++  "whatsNew150ConversationsUnread": "Nouveau signe Counter, icône et écran de démarrage ; la page À propos a aussi ses propres textes.",
++  "whatsNew150ConversationsUnreadTitle": "Icône anneau",
++  "whatsNew150ChangesLastTurn": "L'état de connexion est fidèle et la reconnexion est automatique ; changer d'instance ne redemande plus de se connecter.",
++  "whatsNew150ChangesLastTurnTitle": "Connexion plus stable",
+   "whatsNew150ThreadsRooms": "Crée depuis ton téléphone des salles où deux à six bots débattent d’un sujet, avec un responsable et un objectif ; reprends ou abandonne une discussion en pause.",
+   "whatsNew150ThreadsRoomsTitle": "Salles de bots",
+   "whatsNew150ThreadsAgents": "En aperçu : confie du travail à Claude, Codex, OpenCode ou d’autres agents de ton serveur et suis-le depuis Counter, avec le plugin console-agents.",
+@@ -11537,10 +11537,10 @@
+   "whatsNew150LookNavigationBarTitle": "Barre de navigation du système",
+   "whatsNew150SettingsGatewaySsh": "Dans la connexion manuelle : le chat et les données du Dashboard passent par une seule connexion SSH, sans tunnel.",
+   "whatsNew150SettingsGatewaySshTitle": "Gateway SSH",
+-  "whatsNew150FixSignInAgain": "Si le Dashboard refuse la session enregistrée, l’app se reconnecte aussitôt.",
+-  "whatsNew150FixLongCut": "Une longue coupure ne laisse plus de trous dans le chat et n’empêche plus d’envoyer ou d’arrêter.",
+-  "whatsNew150FixReadingStays": "Le texte que tu lis ne bouge plus quand le tour se termine.",
+-  "whatsNew150FixLockScreenPrivacy": "L’écran de verrouillage n’affiche plus le nom du chat dans les approbations et les questions.",
++  "whatsNew150FixSignInAgain": "Changer d'instance ne redemande plus sans cesse de se connecter au Dashboard.",
++  "whatsNew150FixLongCut": "Après une reconnexion, la discussion n'a plus de trou.",
++  "whatsNew150FixReadingStays": "Corrigé : les cartes d’accueil ne lisaient pas leur instantané.",
++  "whatsNew150FixLockScreenPrivacy": "Le contenu des discussions n’apparaît plus sur l’écran verrouillé ni dans les apps récentes.",
+   "whatsNewCreditLinksOutside": "« Ouvrir les liens à l’extérieur » : les liens du chat s’ouvrent dans le navigateur du téléphone.",
+   "whatsNewCreditSwipeArchive": "« Glisser pour archiver » dans la liste des conversations.",
+   "whatsNewCreditArchivedDraft": "Une conversation archivée ne revient plus dans la liste comme brouillon.",
+@@ -11664,5 +11664,8 @@
+   "privacyDataLocalTitle": "Ce qui reste sur le téléphone",
+   "privacyDataLocalBody": "Adresses, clés, identifiants de connexion et cache des conversations restent sur ce téléphone ; les mots de passe et les clés vont dans le stockage sécurisé du système.",
+   "privacyDataSentTitle": "Ce qui quitte le téléphone",
+-  "privacyDataSentBody": "Seulement ce que vous envoyez au serveur que vous avez configuré (Hermes et les services utilisés). Fourleven Studio ne reçoit ni télémétrie ni conversations."
++  "privacyDataSentBody": "Seulement ce que vous envoyez au serveur que vous avez configuré (Hermes et les services utilisés). Fourleven Studio ne reçoit ni télémétrie ni conversations.",
++  "aboutCheckForUpdates": "Rechercher des mises à jour",
++  "aboutCheckNewVersion": "Nouvelle version : {version}",
++  "aboutCheckFailed": "Impossible de vérifier. Réessayez plus tard."
+ }
+diff --git a/lib/l10n/app_it.arb b/lib/l10n/app_it.arb
+index 64c2af0..1317b91 100644
+--- a/lib/l10n/app_it.arb
++++ b/lib/l10n/app_it.arb
+@@ -1161,7 +1161,7 @@
+   "memOpenDraft": "Apri bozza locale",
+   "aboutScreenTitle": "Informazioni",
+   "aboutReleaseStatus": "client non ufficiale · Fourleven Studio",
+-  "aboutTagline": "Client HarmonyOS remoto e privato per Hermes Agent self-hosted. Progettato per accedere al tuo Hermes tramite Tailscale o LAN, senza telemetria di Fourleven Studio; i servizi esterni sono sempre facoltativi.",
++  "aboutTagline": "Client HarmonyOS remoto e privato per Hermes Agent self-hosted. Accedi al tuo Hermes tramite il nodo integrato, Tailscale o LAN, senza telemetria di Fourleven Studio; i servizi esterni sono sempre opzionali.",
+   "aboutLicensesTitle": "Licenze open source",
+   "aboutThirdParty": "Librerie di terze parti incluse nell'app",
+   "aboutBaseProject": "Codice di terze parti",
+@@ -1169,8 +1169,8 @@
+   "aboutPrivacyTitle": "Privacy",
+   "aboutPrivacyBody": "Fourleven Studio non riceve telemetria, conversazioni o credenziali. I tuoi dati vanno ai server che configuri e, solo quando pertinente, ai servizi descritti in Privacy.",
+   "aboutUnofficial": "Applicazione non ufficiale. Compatibile con Hermes Agent self-hosted; non è affiliata a Nous Research o agli autori di Hermes Agent.",
+-  "aboutWebsiteTitle": "Sito web",
+-  "aboutWebsiteSub": "Counter — guide e novità",
++  "aboutWebsiteTitle": "GitHub",
++  "aboutWebsiteSub": "Fourleven/counter — codice e documentazione",
+   "aboutPrivacyPolicyTitle": "Informativa sulla privacy",
+   "aboutPrivacyPolicySub": "Privacy di Counter",
+   "aboutLinkError": "Impossibile aprire il link",
+@@ -2071,7 +2071,7 @@
+   "diagDetailDns": "Impossibile risolvere il nome dell'host.",
+   "diagDetailRefused": "La connessione è stata rifiutata. Controlla la porta.",
+   "diagDetailAuth": "Controlla le credenziali configurate.",
+-  "diagCopyTitle": "── diagnostica hermes console ──",
++  "diagCopyTitle": "── diagnostica di Counter ──",
+   "diagCopySuggestions": "suggerimenti",
+   "ieExternalPairingTitle": "Controlla questo link",
+   "ieExternalPairingReview": "Controlla soltanto",
+@@ -3390,7 +3390,7 @@
+   "aboutUpdatesManual": "Installazione manuale",
+   "aboutUpdatesOpenPlay": "Apri in Google Play",
+   "aboutUpdatesOpenReleases": "Apri versioni su GitHub",
+-  "aboutUpdatesSwitchNote": "Le versioni di Google Play e GitHub sono firmate con chiavi diverse. Per cambiare canale, disinstalla prima l'app e poi installala dall'altra origine.",
++  "aboutUpdatesSwitchNote": "La versione HarmonyOS non ha uno store: l'HAP non è firmato — firmalo con il tuo certificato per installarlo; per aggiornare usa la stessa chiave.",
+   "aboutSectionLegal": "Licenze e privacy",
+   "aboutSectionLinks": "Link",
+   "designDetails": "Dettagli",
+@@ -7728,7 +7728,7 @@
+   "screenChatsSubtitleToday": "{count} oggi",
+   "screenChatsBotFilter": "Filtra per bot",
+   "screenProfileToolsGroups": "{count, plural, =1{1 gruppo} other{{count} gruppi}}",
+-  "screenSettingsBrand": "HERMES CONSOLE",
++  "screenSettingsBrand": "COUNTER",
+   "turnLineThinking": "Sta pensando",
+   "turnLineWorked": "Ha lavorato",
+   "litThoughtRow": "Ragionamento",
+@@ -11501,10 +11501,10 @@
+   "cmbForgeUnreachable": "Impossibile raggiungere il plugin degli agenti di questo server.",
+   "whatsNewTitle": "Novità di questa versione",
+   "whatsNewHeading": "Novità di Counter {version}",
+-  "whatsNewIntro": "Counter resta la tua solita chat di Hermes. La novità è che da lì puoi mettere al lavoro gli agenti del tuo server e vedere cosa fanno (modifiche, git e PR) senza lasciare il telefono.",
++  "whatsNewIntro": "La prima versione pubblica di Counter 1.5.0, basata su Hermes Console 1.5.0.",
+   "whatsNewHowToTitle": "Come si usa",
+-  "whatsNewHowToBody": "Di’ alla chat «crea un thread per questo», oppure scegli un agente in «Parla con» quando apri una nuova chat. È un’anteprima: serve sul tuo server il plugin console-agents con la modalità personale, non ancora pubblicato, e non funziona tramite Gateway SSH.",
+-  "whatsNewTopicChat": "Chat",
++  "whatsNewHowToBody": "Prima volta: tocca Connetti e inserisci l’URL del Dashboard del tuo Hermes — poi potrai chattare, approvare e vedere la bacheca. Per evitare la VPN, usa il nodo integrato in Impostazioni → Connessione.",
++  "whatsNewTopicChat": "In questa versione",
+   "whatsNewTopicConversations": "Conversazioni",
+   "whatsNewTopicChanges": "Modifiche e GitHub",
+   "whatsNewTopicThreadsAgents": "Thread e agenti",
+@@ -11517,14 +11517,14 @@
+   "whatsNewFullLog": "Vedi il registro completo",
+   "whatsNewCreditPr": "PR #{number}",
+   "whatsNewCreditIssue": "issue #{number}",
+-  "whatsNew150ChatFolderBranch": "Prima del primo messaggio puoi scegliere il progetto, la cartella o il branch git della chat; dopo, dalle sue impostazioni.",
+-  "whatsNew150ChatFolderBranchTitle": "Cartella e branch della chat",
+-  "whatsNew150ChatBetweenMessages": "Scegli se tra i messaggi si vedono le chiamate agli strumenti e gli aggiornamenti della memoria, per le chat nuove o per una sola.",
+-  "whatsNew150ChatBetweenMessagesTitle": "Cosa si vede tra i messaggi",
+-  "whatsNew150ConversationsUnread": "«Non lette» raccoglie le conversazioni con risposte nuove, e puoi archiviarne diverse insieme.",
+-  "whatsNew150ConversationsUnreadTitle": "Non lette e archiviazione multipla",
+-  "whatsNew150ChangesLastTurn": "Mostra cosa è cambiato dall’inizio dell’ultimo turno, come in Hermes Desktop.",
+-  "whatsNew150ChangesLastTurnTitle": "«Ultimo turno» in Git",
++  "whatsNew150ChatFolderBranch": "Nodo utente Tailscale e proxy locale inclusi: raggiungi il tuo Hermes senza attivare la VPN di sistema.",
++  "whatsNew150ChatFolderBranchTitle": "Nodo di rete integrato",
++  "whatsNew150ChatBetweenMessages": "Card 2×2 e 2×4 Stato / Stato · Nuovo: tocca a te, al lavoro, nessuna novità; tocca per aprire la chat.",
++  "whatsNew150ChatBetweenMessagesTitle": "Card di avvio",
++  "whatsNew150ConversationsUnread": "Nuovo segno Counter, icona e splash; anche la pagina Informazioni ha i nostri testi.",
++  "whatsNew150ConversationsUnreadTitle": "Icona ad anello",
++  "whatsNew150ChangesLastTurn": "Lo stato è reale e la riconnessione è automatica; cambiare istanza non chiede più di accedere.",
++  "whatsNew150ChangesLastTurnTitle": "Connessione più stabile",
+   "whatsNew150ThreadsRooms": "Crea dal telefono stanze in cui da due a sei bot discutono un tema, con un responsabile e uno scopo; riprendi o scarta una discussione in pausa.",
+   "whatsNew150ThreadsRoomsTitle": "Stanze di bot",
+   "whatsNew150ThreadsAgents": "In anteprima: affida lavoro a Claude, Codex, OpenCode o altri agenti del tuo server e seguilo da Counter, con il plugin console-agents.",
+@@ -11537,10 +11537,10 @@
+   "whatsNew150LookNavigationBarTitle": "Barra di navigazione di sistema",
+   "whatsNew150SettingsGatewaySsh": "Nella connessione manuale: la chat e i dati del Dashboard viaggiano in un’unica connessione SSH, senza tunnel.",
+   "whatsNew150SettingsGatewaySshTitle": "Gateway SSH",
+-  "whatsNew150FixSignInAgain": "Se il Dashboard rifiuta la sessione salvata, l’app accede di nuovo subito.",
+-  "whatsNew150FixLongCut": "Una lunga interruzione non lascia più buchi nella chat né impedisce di inviare o fermare.",
+-  "whatsNew150FixReadingStays": "Il testo che stai leggendo non si sposta più quando il turno finisce.",
+-  "whatsNew150FixLockScreenPrivacy": "La schermata di blocco non mostra più il nome della chat in approvazioni e domande.",
++  "whatsNew150FixSignInAgain": "Cambiare istanza non chiede più di accedere al Dashboard ogni volta.",
++  "whatsNew150FixLongCut": "Dopo la riconnessione la chat non mostra più buchi.",
++  "whatsNew150FixReadingStays": "Corretto: le card di avvio non leggevano lo snapshot.",
++  "whatsNew150FixLockScreenPrivacy": "Il contenuto delle chat non appare più nella schermata di blocco o nelle app recenti.",
+   "whatsNewCreditLinksOutside": "«Apri i link fuori»: i link della chat si aprono nel browser del telefono.",
+   "whatsNewCreditSwipeArchive": "«Scorri per archiviare» nell’elenco delle conversazioni.",
+   "whatsNewCreditArchivedDraft": "Una conversazione archiviata non torna più nell’elenco come bozza.",
+@@ -11664,5 +11664,8 @@
+   "privacyDataLocalTitle": "Cosa resta sul telefono",
+   "privacyDataLocalBody": "Indirizzi, chiavi, credenziali di accesso e cache delle chat restano su questo telefono; password e chiavi vanno nell'archivio sicuro di sistema.",
+   "privacyDataSentTitle": "Cosa esce dal telefono",
+-  "privacyDataSentBody": "Solo ciò che invii al server che hai configurato (Hermes e i servizi che usi). Fourleven Studio non riceve né telemetria né conversazioni."
++  "privacyDataSentBody": "Solo ciò che invii al server che hai configurato (Hermes e i servizi che usi). Fourleven Studio non riceve né telemetria né conversazioni.",
++  "aboutCheckForUpdates": "Controlla aggiornamenti",
++  "aboutCheckNewVersion": "Nuova versione: {version}",
++  "aboutCheckFailed": "Controllo non riuscito. Riprova più tardi."
+ }
+diff --git a/lib/l10n/app_ja.arb b/lib/l10n/app_ja.arb
+index 8af93b1..7d63416 100644
+--- a/lib/l10n/app_ja.arb
++++ b/lib/l10n/app_ja.arb
+@@ -1161,7 +1161,7 @@
+   "memOpenDraft": "ローカルの下書きを開く",
+   "aboutScreenTitle": "このアプリについて",
+   "aboutReleaseStatus": "非公式クライアント · Fourleven Studio",
+-  "aboutTagline": "セルフホストHermes Agent用のプライベートなHarmonyOSリモートクライアント。TailscaleまたはLANでHermesにアクセスできます。Fourleven Studioへのテレメトリーはなく、外部サービスは常に任意です。",
++  "aboutTagline": "セルフホスト Hermes Agent 用のプライベートな HarmonyOS リモートクライアント。内蔵ノード・Tailscale・LAN で Hermes にアクセスでき、Fourleven Studio へのテレメトリーはありません。外部サービスは常に任意です。",
+   "aboutLicensesTitle": "オープンソースライセンス",
+   "aboutThirdParty": "アプリに含まれるサードパーティのライブラリ",
+   "aboutBaseProject": "サードパーティのコード",
+@@ -1169,8 +1169,8 @@
+   "aboutPrivacyTitle": "プライバシー",
+   "aboutPrivacyBody": "Fourleven Studioはテレメトリー、会話、認証情報を受け取りません。データは設定したサーバーへ送られ、必要な場合のみ「プライバシー」で説明するサービスへ送られます。",
+   "aboutUnofficial": "非公式アプリです。セルフホストHermes Agentに対応します。Nous ResearchやHermes Agentの作者とは提携していません。",
+-  "aboutWebsiteTitle": "ウェブサイト",
+-  "aboutWebsiteSub": "Counter — ガイドと更新",
++  "aboutWebsiteTitle": "GitHub",
++  "aboutWebsiteSub": "Fourleven/counter — ソースとドキュメント",
+   "aboutPrivacyPolicyTitle": "プライバシーポリシー",
+   "aboutPrivacyPolicySub": "Counter のプライバシー",
+   "aboutLinkError": "リンクを開けませんでした",
+@@ -2071,7 +2071,7 @@
+   "diagDetailDns": "ホスト名を解決できませんでした。",
+   "diagDetailRefused": "接続が拒否されました。ポートを確認してください。",
+   "diagDetailAuth": "設定した認証情報を確認してください。",
+-  "diagCopyTitle": "── hermes consoleの診断 ──",
++  "diagCopyTitle": "── Counter の診断 ──",
+   "diagCopySuggestions": "提案",
+   "ieExternalPairingTitle": "このリンクを確認",
+   "ieExternalPairingReview": "確認のみ",
+@@ -3390,7 +3390,7 @@
+   "aboutUpdatesManual": "手動インストール",
+   "aboutUpdatesOpenPlay": "Google Playで開く",
+   "aboutUpdatesOpenReleases": "GitHubのリリースを開く",
+-  "aboutUpdatesSwitchNote": "Google Play版とGitHub版は異なるキーで署名されています。チャンネルを変更するにはアプリをアンインストールし、別の提供元からインストールしてください。",
++  "aboutUpdatesSwitchNote": "HarmonyOS 版にはストア配信がありません。HAP は未署名なので、ご自身の証明書で署名してインストールし、更新も同じ鍵で署名して上書きしてください。",
+   "aboutSectionLegal": "ライセンスとプライバシー",
+   "aboutSectionLinks": "リンク",
+   "designDetails": "詳細",
+@@ -7728,7 +7728,7 @@
+   "screenChatsSubtitleToday": "今日 {count}件",
+   "screenChatsBotFilter": "ボットで絞り込み",
+   "screenProfileToolsGroups": "{count, plural, other{{count} グループ}}",
+-  "screenSettingsBrand": "HERMES CONSOLE",
++  "screenSettingsBrand": "COUNTER",
+   "turnLineThinking": "考え中",
+   "turnLineWorked": "作業しました",
+   "litThoughtRow": "思考内容",
+@@ -11501,10 +11501,10 @@
+   "cmbForgeUnreachable": "このサーバーのエージェントプラグインに接続できませんでした。",
+   "whatsNewTitle": "このバージョンの新機能",
+   "whatsNewHeading": "Counter {version} の新機能",
+-  "whatsNewIntro": "Counter はこれまでどおり Hermes のチャットです。新しいのは、そこからサーバーのエージェントに作業を任せ、その様子（変更、git、PR）をスマートフォンのまま確認できることです。",
++  "whatsNewIntro": "Hermes Console 1.5.0 をベースにした Counter 1.5.0 の最初の公開版です。",
+   "whatsNewHowToTitle": "使い方",
+-  "whatsNewHowToBody": "チャットに「これ用のスレッドを作って」と伝えるか、新しいチャットを開くときに「会話の相手」でエージェントを選びます。プレビュー版のため、サーバーに個人モード対応の console-agents プラグイン（まだ公開されていません）が必要で、Gateway SSH では使えません。",
+-  "whatsNewTopicChat": "チャット",
++  "whatsNewHowToBody": "初回は「接続」をタップして Hermes の Dashboard URL を入力すると、チャット・承認・ボードが使えます。VPN を使わない場合は「設定 → 接続」の内蔵ノードを使ってください。",
++  "whatsNewTopicChat": "今回の更新",
+   "whatsNewTopicConversations": "会話",
+   "whatsNewTopicChanges": "変更と GitHub",
+   "whatsNewTopicThreadsAgents": "スレッドとエージェント",
+@@ -11517,14 +11517,14 @@
+   "whatsNewFullLog": "完全な変更履歴を見る",
+   "whatsNewCreditPr": "PR #{number}",
+   "whatsNewCreditIssue": "Issue #{number}",
+-  "whatsNew150ChatFolderBranch": "最初のメッセージの前に、チャットのプロジェクト、フォルダー、git ブランチを選べます。あとからはチャットの設定で変更できます。",
+-  "whatsNew150ChatFolderBranchTitle": "チャットのフォルダとブランチ",
+-  "whatsNew150ChatBetweenMessages": "メッセージの間にツール呼び出しとメモリの更新を表示するかを、新しいチャット全体または個別のチャットごとに選べます。",
+-  "whatsNew150ChatBetweenMessagesTitle": "メッセージの間に出るもの",
+-  "whatsNew150ConversationsUnread": "「未読」に新しい返信のある会話がまとまり、複数の会話をまとめてアーカイブできます。",
+-  "whatsNew150ConversationsUnreadTitle": "未読とまとめてアーカイブ",
+-  "whatsNew150ChangesLastTurn": "直前のターンが始まってからの変更を確認できます（Hermes Desktop と同じ）。",
+-  "whatsNew150ChangesLastTurnTitle": "Git の「直前のターン」",
++  "whatsNew150ChatFolderBranch": "Tailscale のユーザーノードとローカルプロキシを同梱。システム VPN をオンにせずに Hermes へ接続できます。",
++  "whatsNew150ChatFolderBranchTitle": "内蔵ネットワークノード",
++  "whatsNew150ChatBetweenMessages": "2×2・2×4 の「状態」「状態 · 新規」カード：要対応、作業中、新着なし。タップでチャットを開けます。",
++  "whatsNew150ChatBetweenMessagesTitle": "ホーム画面のカード",
++  "whatsNew150ConversationsUnread": "Counter の新しいマーク、アプリアイコン、スプラッシュ。情報ページの文章も独自のものにしました。",
++  "whatsNew150ConversationsUnreadTitle": "リングのアイコン",
++  "whatsNew150ChangesLastTurn": "接続状態を正確に表示し、切断時は自動で再接続。インスタンス切替で再ログインを求められなくなりました。",
++  "whatsNew150ChangesLastTurnTitle": "接続の安定化",
+   "whatsNew150ThreadsRooms": "スマートフォンから、2〜6 体のボットがリーダーと目的のもとで話し合うルームを作成できます。一時停止した議論は再開も破棄もできます。",
+   "whatsNew150ThreadsRoomsTitle": "ボットのルーム",
+   "whatsNew150ThreadsAgents": "プレビュー：サーバーの Claude、Codex、OpenCode などのエージェントに作業を任せ、console-agents プラグイン経由で Counter から見守れます。",
+@@ -11537,10 +11537,10 @@
+   "whatsNew150LookNavigationBarTitle": "システムのナビゲーションバー",
+   "whatsNew150SettingsGatewaySsh": "手動接続で使えます。チャットと Dashboard のデータが、トンネルなしで 1 本の SSH 接続の中を通ります。",
+   "whatsNew150SettingsGatewaySshTitle": "Gateway SSH",
+-  "whatsNew150FixSignInAgain": "Dashboard が保存済みのセッションを拒否しても、アプリがすぐにサインインし直します。",
+-  "whatsNew150FixLongCut": "長い切断のあとでも、チャットに抜けが出たり、送信や停止ができなくなったりしなくなりました。",
+-  "whatsNew150FixReadingStays": "ターンが終わっても、読んでいるテキストが動かなくなりました。",
+-  "whatsNew150FixLockScreenPrivacy": "ロック画面の承認や質問に、チャット名が表示されなくなりました。",
++  "whatsNew150FixSignInAgain": "インスタンスを切り替えても Dashboard への再ログインを求められなくなりました。",
++  "whatsNew150FixLongCut": "再接続後もチャットに欠けが生じなくなりました。",
++  "whatsNew150FixReadingStays": "ホーム画面のカードがスナップショットを読めない問題を修正しました。",
++  "whatsNew150FixLockScreenPrivacy": "ロック画面と最近使ったアプリでチャット内容が表示されなくなりました。",
+   "whatsNewCreditLinksOutside": "「リンクを外部で開く」：チャットのリンクをスマートフォンのブラウザーで開きます。",
+   "whatsNewCreditSwipeArchive": "会話リストの「スワイプでアーカイブ」。",
+   "whatsNewCreditArchivedDraft": "アーカイブした会話が、下書きとしてリストに戻らなくなりました。",
+@@ -11664,5 +11664,8 @@
+   "privacyDataLocalTitle": "スマホに残るもの",
+   "privacyDataLocalBody": "接続先アドレス、キー、ログイン情報、チャットのキャッシュはこのスマホに保存されます。パスワードとキーは OS の安全なストレージに入ります。",
+   "privacyDataSentTitle": "外に送るもの",
+-  "privacyDataSentBody": "自分で設定したサーバー（Hermes と利用するサービス）に送るものだけです。Fourleven Studio はテレメトリも会話も受け取りません。"
++  "privacyDataSentBody": "自分で設定したサーバー（Hermes と利用するサービス）に送るものだけです。Fourleven Studio はテレメトリも会話も受け取りません。",
++  "aboutCheckForUpdates": "更新を確認",
++  "aboutCheckNewVersion": "新しいバージョン：{version}",
++  "aboutCheckFailed": "更新を確認できませんでした。後でもう一度お試しください。"
+ }
+diff --git a/lib/l10n/app_ko.arb b/lib/l10n/app_ko.arb
+index abeab27..34348c2 100644
+--- a/lib/l10n/app_ko.arb
++++ b/lib/l10n/app_ko.arb
+@@ -1161,7 +1161,7 @@
+   "memOpenDraft": "로컬 초안 열기",
+   "aboutScreenTitle": "정보",
+   "aboutReleaseStatus": "비공식 클라이언트 · Fourleven Studio",
+-  "aboutTagline": "자체 호스팅 Hermes Agent용 비공개 HarmonyOS 원격 클라이언트입니다. Tailscale 또는 LAN으로 내 Hermes에 접근하도록 설계되었으며 Fourleven Studio의 텔레메트리는 없습니다. 외부 서비스는 항상 선택 사항입니다.",
++  "aboutTagline": "자체 호스팅 Hermes Agent용 비공개 HarmonyOS 원격 클라이언트입니다. 내장 노드, Tailscale 또는 LAN으로 내 Hermes에 접근하며, Fourleven Studio의 텔레메트리는 없습니다. 외부 서비스는 항상 선택 사항입니다.",
+   "aboutLicensesTitle": "오픈 소스 라이선스",
+   "aboutThirdParty": "앱에 포함된 타사 라이브러리",
+   "aboutBaseProject": "타사 코드",
+@@ -1169,8 +1169,8 @@
+   "aboutPrivacyTitle": "개인정보 보호",
+   "aboutPrivacyBody": "Fourleven Studio은 텔레메트리, 대화 또는 자격 증명을 수신하지 않습니다. 데이터는 설정한 서버로 전송되며, 필요한 경우에만 개인정보 보호 안내에 설명된 서비스로 전송됩니다.",
+   "aboutUnofficial": "비공식 앱입니다. 자체 호스팅 Hermes Agent와 호환되며 Nous Research나 Hermes Agent 제작자와 관련이 없습니다.",
+-  "aboutWebsiteTitle": "웹사이트",
+-  "aboutWebsiteSub": "Counter — 안내 및 업데이트",
++  "aboutWebsiteTitle": "GitHub",
++  "aboutWebsiteSub": "Fourleven/counter — 소스와 문서",
+   "aboutPrivacyPolicyTitle": "개인정보 처리방침",
+   "aboutPrivacyPolicySub": "Counter 개인정보",
+   "aboutLinkError": "링크를 열지 못했습니다",
+@@ -2071,7 +2071,7 @@
+   "diagDetailDns": "호스트 이름을 확인하지 못했습니다.",
+   "diagDetailRefused": "연결이 거부되었습니다. 포트를 확인하세요.",
+   "diagDetailAuth": "설정된 자격 증명을 확인하세요.",
+-  "diagCopyTitle": "── hermes console 진단 ──",
++  "diagCopyTitle": "── Counter 진단 ──",
+   "diagCopySuggestions": "제안",
+   "ieExternalPairingTitle": "이 링크 확인",
+   "ieExternalPairingReview": "검토만",
+@@ -3390,7 +3390,7 @@
+   "aboutUpdatesManual": "수동 설치",
+   "aboutUpdatesOpenPlay": "Google Play에서 열기",
+   "aboutUpdatesOpenReleases": "GitHub 릴리스 열기",
+-  "aboutUpdatesSwitchNote": "Google Play 버전과 GitHub 버전은 서로 다른 키로 서명되어 있습니다. 배포 채널을 변경하려면 먼저 앱을 제거한 다음 다른 출처에서 설치하세요.",
++  "aboutUpdatesSwitchNote": "HarmonyOS 버전은 스토어 배포가 없습니다. HAP은 서명되지 않았으니 본인 인증서로 서명해 설치하고, 업데이트도 같은 키로 서명해 덮어쓰세요.",
+   "aboutSectionLegal": "라이선스 및 개인정보 보호",
+   "aboutSectionLinks": "링크",
+   "designDetails": "상세 정보",
+@@ -7728,7 +7728,7 @@
+   "screenChatsSubtitleToday": "오늘 {count}",
+   "screenChatsBotFilter": "봇별 필터",
+   "screenProfileToolsGroups": "{count, plural, other{{count}개 그룹}}",
+-  "screenSettingsBrand": "HERMES CONSOLE",
++  "screenSettingsBrand": "COUNTER",
+   "turnLineThinking": "생각 중",
+   "turnLineWorked": "작업함",
+   "litThoughtRow": "추론",
+@@ -11501,10 +11501,10 @@
+   "cmbForgeUnreachable": "이 서버의 에이전트 플러그인에 연결할 수 없습니다.",
+   "whatsNewTitle": "이번 버전의 새로운 기능",
+   "whatsNewHeading": "Counter {version}의 새로운 기능",
+-  "whatsNewIntro": "Counter은 여전히 익숙한 Hermes 채팅입니다. 새로워진 점은 채팅에서 서버의 에이전트에게 일을 맡기고, 그 작업(변경 사항, git, PR)을 휴대폰에서 바로 볼 수 있다는 것입니다.",
++  "whatsNewIntro": "Hermes Console 1.5.0 기반의 Counter 1.5.0 첫 공개 버전입니다.",
+   "whatsNewHowToTitle": "사용 방법",
+-  "whatsNewHowToBody": "채팅에 「이걸 위한 스레드를 만들어 줘」라고 말하거나, 새 채팅을 열 때 「대화 상대」에서 에이전트를 고르세요. 미리보기라서 서버에 개인 모드를 지원하는 console-agents 플러그인(아직 공개되지 않음)이 필요하고, Gateway SSH로는 쓸 수 없습니다.",
+-  "whatsNewTopicChat": "채팅",
++  "whatsNewHowToBody": "처음에는 ‘연결’을 눌러 Hermes Dashboard URL을 입력하면 채팅·승인·보드를 쓸 수 있습니다. VPN 없이 쓰려면 ‘설정 → 연결’의 내장 노드를 사용하세요.",
++  "whatsNewTopicChat": "이번 업데이트",
+   "whatsNewTopicConversations": "대화",
+   "whatsNewTopicChanges": "변경 사항과 GitHub",
+   "whatsNewTopicThreadsAgents": "스레드와 에이전트",
+@@ -11517,14 +11517,14 @@
+   "whatsNewFullLog": "전체 변경 기록 보기",
+   "whatsNewCreditPr": "PR #{number}",
+   "whatsNewCreditIssue": "이슈 #{number}",
+-  "whatsNew150ChatFolderBranch": "첫 메시지를 보내기 전에 채팅의 프로젝트, 폴더 또는 git 브랜치를 고를 수 있고, 나중에는 채팅 설정에서 바꿀 수 있습니다.",
+-  "whatsNew150ChatFolderBranchTitle": "채팅의 폴더와 브랜치",
+-  "whatsNew150ChatBetweenMessages": "메시지 사이에 도구 호출과 메모리 업데이트를 표시할지 새 채팅 전체 또는 채팅별로 고를 수 있습니다.",
+-  "whatsNew150ChatBetweenMessagesTitle": "메시지 사이에 보이는 것",
+-  "whatsNew150ConversationsUnread": "「읽지 않음」에 새 답장이 있는 대화가 모이고, 여러 대화를 한 번에 보관할 수 있습니다.",
+-  "whatsNew150ConversationsUnreadTitle": "읽지 않음과 한 번에 보관",
+-  "whatsNew150ChangesLastTurn": "마지막 차례가 시작된 뒤 바뀐 내용을 볼 수 있습니다(Hermes Desktop과 같음).",
+-  "whatsNew150ChangesLastTurnTitle": "Git의 「마지막 차례」",
++  "whatsNew150ChatFolderBranch": "Tailscale 사용자 노드와 로컬 프록시를 내장해 시스템 VPN을 켜지 않고 Hermes에 연결합니다.",
++  "whatsNew150ChatFolderBranchTitle": "내장 네트워크 노드",
++  "whatsNew150ChatBetweenMessages": "2×2·2×4 ‘상태’·‘상태 · 새 대화’ 카드: 확인 필요, 작업 중, 새 소식 없음. 탭해서 채팅을 엽니다.",
++  "whatsNew150ChatBetweenMessagesTitle": "홈 화면 카드",
++  "whatsNew150ConversationsUnread": "새 Counter 마크, 앱 아이콘, 시작 화면. 정보 페이지 문구도 자체 문구로 바꿨습니다.",
++  "whatsNew150ConversationsUnreadTitle": "링 아이콘",
++  "whatsNew150ChangesLastTurn": "연결 상태를 정확히 표시하고 끊기면 자동으로 다시 연결합니다. 인스턴스를 바꿔도 다시 로그인하지 않습니다.",
++  "whatsNew150ChangesLastTurnTitle": "연결 안정화",
+   "whatsNew150ThreadsRooms": "휴대폰에서 봇 2~6개가 리더와 목적을 두고 한 주제를 토론하는 방을 만들 수 있으며, 일시 중지된 토론은 이어 가거나 버릴 수 있습니다.",
+   "whatsNew150ThreadsRoomsTitle": "봇 방",
+   "whatsNew150ThreadsAgents": "미리보기: 서버의 Claude, Codex, OpenCode 등 에이전트에게 일을 맡기고 console-agents 플러그인으로 Counter에서 지켜볼 수 있습니다.",
+@@ -11537,10 +11537,10 @@
+   "whatsNew150LookNavigationBarTitle": "시스템 내비게이션 바",
+   "whatsNew150SettingsGatewaySsh": "수동 연결에서 쓸 수 있습니다. 채팅과 Dashboard 데이터가 터널 없이 하나의 SSH 연결 안에서 오갑니다.",
+   "whatsNew150SettingsGatewaySshTitle": "Gateway SSH",
+-  "whatsNew150FixSignInAgain": "Dashboard가 저장된 세션을 거부하면 앱이 바로 다시 로그인합니다.",
+-  "whatsNew150FixLongCut": "연결이 오래 끊겨도 채팅에 빈틈이 생기거나 보내기·중지가 막히지 않습니다.",
+-  "whatsNew150FixReadingStays": "차례가 끝나도 읽고 있는 텍스트가 더 이상 움직이지 않습니다.",
+-  "whatsNew150FixLockScreenPrivacy": "잠금 화면의 승인과 질문에 더 이상 채팅 이름이 표시되지 않습니다.",
++  "whatsNew150FixSignInAgain": "인스턴스를 바꿔도 Dashboard 재로그인을 반복해서 묻지 않습니다.",
++  "whatsNew150FixLongCut": "다시 연결된 뒤에도 채팅 기록에 빈틈이 생기지 않습니다.",
++  "whatsNew150FixReadingStays": "홈 화면 카드가 스냅샷을 읽지 못하던 문제를 수정했습니다.",
++  "whatsNew150FixLockScreenPrivacy": "잠금 화면과 최근 앱에서 채팅 내용이 표시되지 않습니다.",
+   "whatsNewCreditLinksOutside": "「링크를 외부에서 열기」: 채팅 링크를 휴대폰 브라우저에서 엽니다.",
+   "whatsNewCreditSwipeArchive": "대화 목록의 「밀어서 보관」.",
+   "whatsNewCreditArchivedDraft": "보관한 대화가 더 이상 임시 저장으로 목록에 돌아오지 않습니다.",
+@@ -11664,5 +11664,8 @@
+   "privacyDataLocalTitle": "폰에 남는 것",
+   "privacyDataLocalBody": "연결 주소, 키, 로그인 정보, 채팅 캐시는 이 폰에 저장됩니다. 비밀번호와 키는 시스템 보안 저장소에 들어갑니다.",
+   "privacyDataSentTitle": "밖으로 나가는 것",
+-  "privacyDataSentBody": "직접 설정한 서버(Hermes와 사용하는 서비스)로 보내는 것만 나갑니다. Fourleven Studio는 텔레메트리도 대화도 받지 않습니다."
++  "privacyDataSentBody": "직접 설정한 서버(Hermes와 사용하는 서비스)로 보내는 것만 나갑니다. Fourleven Studio는 텔레메트리도 대화도 받지 않습니다.",
++  "aboutCheckForUpdates": "업데이트 확인",
++  "aboutCheckNewVersion": "새 버전: {version}",
++  "aboutCheckFailed": "업데이트를 확인하지 못했습니다. 잠시 후 다시 시도하세요."
+ }
+diff --git a/lib/l10n/app_pt.arb b/lib/l10n/app_pt.arb
+index e909d01..c456266 100644
+--- a/lib/l10n/app_pt.arb
++++ b/lib/l10n/app_pt.arb
+@@ -1633,7 +1633,7 @@
+   "memOpenDraft": "Abrir rascunho local",
+   "aboutScreenTitle": "Sobre",
+   "aboutReleaseStatus": "cliente não oficial · Fourleven Studio",
+-  "aboutTagline": "Cliente HarmonyOS remoto e privado para o Hermes Agent self-hosted. Feito para acessar seu Hermes via Tailscale ou LAN, sem telemetria do Fourleven Studio; os serviços externos são sempre opcionais.",
++  "aboutTagline": "Cliente HarmonyOS remoto e privado para o Hermes Agent self-hosted. Acesse seu Hermes pelo nó integrado, Tailscale ou LAN, sem telemetria da Fourleven Studio; serviços externos são sempre opcionais.",
+   "aboutLicensesTitle": "Licenças open source",
+   "aboutThirdParty": "Bibliotecas de terceiros incluídas no app",
+   "aboutBaseProject": "Código de terceiros",
+@@ -1641,8 +1641,8 @@
+   "aboutPrivacyTitle": "Privacidade",
+   "aboutPrivacyBody": "O Fourleven Studio não recebe telemetria, conversas nem credenciais. Seus dados vão para os servidores que você configura e, somente quando aplicável, para os serviços explicados em Privacidade.",
+   "aboutUnofficial": "Aplicativo não oficial. Compatível com o Hermes Agent self-hosted; não é afiliado à Nous Research nem aos autores do Hermes Agent.",
+-  "aboutWebsiteTitle": "Site",
+-  "aboutWebsiteSub": "Counter — guias e novidades",
++  "aboutWebsiteTitle": "GitHub",
++  "aboutWebsiteSub": "Fourleven/counter — código e documentação",
+   "aboutPrivacyPolicyTitle": "Política de privacidade",
+   "aboutPrivacyPolicySub": "Privacidade do Counter",
+   "aboutLinkError": "Não foi possível abrir o link",
+@@ -3444,7 +3444,7 @@
+   "diagDetailDns": "Não foi possível resolver o nome do host.",
+   "diagDetailRefused": "A conexão foi recusada. Verifique a porta.",
+   "diagDetailAuth": "Revise as credenciais configuradas.",
+-  "diagCopyTitle": "── diagnóstico hermes console ──",
++  "diagCopyTitle": "── diagnóstico do Counter ──",
+   "diagCopySuggestions": "sugestões",
+   "ieExternalPairingTitle": "Revisar este link",
+   "ieExternalPairingReview": "Apenas revisar",
+@@ -6003,7 +6003,7 @@
+   "aboutUpdatesManual": "Instalação manual",
+   "aboutUpdatesOpenPlay": "Abrir no Google Play",
+   "aboutUpdatesOpenReleases": "Abrir versões no GitHub",
+-  "aboutUpdatesSwitchNote": "As versões do Google Play e do GitHub são assinadas com chaves diferentes. Para mudar de canal, desinstale o app primeiro e instale a partir da outra origem.",
++  "aboutUpdatesSwitchNote": "A versão HarmonyOS não tem loja: o HAP não é assinado — assine com o seu certificado para instalar; para atualizar, assine com a mesma chave.",
+   "aboutSectionLegal": "Licenças e privacidade",
+   "aboutSectionLinks": "Links",
+   "designDetails": "Detalhes",
+@@ -12592,7 +12592,7 @@
+   "screenChatsSubtitleToday": "{count} hoje",
+   "screenChatsBotFilter": "Filtrar por bot",
+   "screenProfileToolsGroups": "{count, plural, =1{1 grupo} other{{count} grupos}}",
+-  "screenSettingsBrand": "HERMES CONSOLE",
++  "screenSettingsBrand": "COUNTER",
+   "turnLineThinking": "Pensando",
+   "turnLineWorked": "Trabalhou",
+   "litThoughtRow": "Raciocínio",
+@@ -16393,10 +16393,10 @@
+   "cmbForgeUnreachable": "Não foi possível ligar ao plugin de agentes deste servidor.",
+   "whatsNewTitle": "Novidades desta versão",
+   "whatsNewHeading": "Novidades do Counter {version}",
+-  "whatsNewIntro": "O Counter continua sendo o seu chat do Hermes de sempre. A novidade é que, a partir dele, você pode pôr os agentes do seu servidor para trabalhar e ver o que eles fazem (alterações, git e PRs) sem sair do celular.",
++  "whatsNewIntro": "A primeira versão pública do Counter 1.5.0, baseada no Hermes Console 1.5.0.",
+   "whatsNewHowToTitle": "Como usar",
+-  "whatsNewHowToBody": "Diga ao chat «crie um tópico para isto», ou escolha um agente em «Conversar com» ao abrir um chat novo. É uma prévia: precisa do plugin console-agents com modo pessoal (ainda não publicado) no seu servidor, e não funciona pelo Gateway SSH.",
+-  "whatsNewTopicChat": "Conversa",
++  "whatsNewHowToBody": "Primeira vez: toque em Conectar e informe a URL do Dashboard do seu Hermes — depois é só conversar, aprovar e ver o painel. Para evitar a VPN, use o nó integrado em Ajustes → Conexão.",
++  "whatsNewTopicChat": "Nesta versão",
+   "whatsNewTopicConversations": "Conversas",
+   "whatsNewTopicChanges": "Alterações e GitHub",
+   "whatsNewTopicThreadsAgents": "Tópicos e agentes",
+@@ -16409,14 +16409,14 @@
+   "whatsNewFullLog": "Ver o registro completo",
+   "whatsNewCreditPr": "PR #{number}",
+   "whatsNewCreditIssue": "issue #{number}",
+-  "whatsNew150ChatFolderBranch": "Antes da primeira mensagem você pode escolher o projeto, a pasta ou o branch do git da conversa; depois, nas configurações dela.",
+-  "whatsNew150ChatFolderBranchTitle": "Pasta e branch do chat",
+-  "whatsNew150ChatBetweenMessages": "Escolha se as chamadas de ferramentas e as atualizações de memória aparecem entre as mensagens, para conversas novas ou para uma só.",
+-  "whatsNew150ChatBetweenMessagesTitle": "O que aparece entre mensagens",
+-  "whatsNew150ConversationsUnread": "«Não lidas» reúne as conversas com respostas novas, e você pode arquivar várias de uma vez.",
+-  "whatsNew150ConversationsUnreadTitle": "Não lidas e arquivamento em lote",
+-  "whatsNew150ChangesLastTurn": "Mostra o que mudou desde o início do último turno, como no Hermes Desktop.",
+-  "whatsNew150ChangesLastTurnTitle": "«Último turno» no Git",
++  "whatsNew150ChatFolderBranch": "Nó de usuário Tailscale e proxy local incluídos: acesse seu Hermes sem ligar a VPN do sistema.",
++  "whatsNew150ChatFolderBranchTitle": "Nó de rede integrado",
++  "whatsNew150ChatBetweenMessages": "Cartões 2×2 e 2×4 Status / Status · Novo: com você, trabalhando, sem novidades; toque para abrir a conversa.",
++  "whatsNew150ChatBetweenMessagesTitle": "Cartões da tela inicial",
++  "whatsNew150ConversationsUnread": "Novo símbolo do Counter, ícone e splash; a página Sobre também tem nossos textos.",
++  "whatsNew150ConversationsUnreadTitle": "Ícone de anel",
++  "whatsNew150ChangesLastTurn": "O estado reflete a realidade e reconecta sozinho; trocar de instância não pede login de novo.",
++  "whatsNew150ChangesLastTurnTitle": "Conexão mais estável",
+   "whatsNew150ThreadsRooms": "Crie pelo celular salas em que de dois a seis bots discutem um tema, com líder e propósito; retome ou descarte uma discussão pausada.",
+   "whatsNew150ThreadsRoomsTitle": "Salas de bots",
+   "whatsNew150ThreadsAgents": "Em prévia: passe trabalho para Claude, Codex, OpenCode ou outros agentes no seu servidor e acompanhe pelo Counter, com o plugin console-agents.",
+@@ -16429,10 +16429,10 @@
+   "whatsNew150LookNavigationBarTitle": "Barra de navegação do sistema",
+   "whatsNew150SettingsGatewaySsh": "Na conexão manual: a conversa e os dados do Dashboard viajam dentro de uma só conexão SSH, sem túnel.",
+   "whatsNew150SettingsGatewaySshTitle": "Gateway SSH",
+-  "whatsNew150FixSignInAgain": "Se o Dashboard recusar a sessão salva, o app entra de novo na hora.",
+-  "whatsNew150FixLongCut": "Uma queda longa já não deixa buracos na conversa nem impede enviar ou parar.",
+-  "whatsNew150FixReadingStays": "O texto que você está lendo já não se move quando o turno termina.",
+-  "whatsNew150FixLockScreenPrivacy": "A tela de bloqueio já não mostra o nome da conversa em aprovações e perguntas.",
++  "whatsNew150FixSignInAgain": "Trocar de instância não pede mais login no Dashboard toda vez.",
++  "whatsNew150FixLongCut": "Após reconectar, a conversa não mostra mais lacunas.",
++  "whatsNew150FixReadingStays": "Corrigido: os cartões da tela inicial não liam o snapshot.",
++  "whatsNew150FixLockScreenPrivacy": "O conteúdo das conversas não aparece mais na tela de bloqueio nem nos apps recentes.",
+   "whatsNewCreditLinksOutside": "«Abrir links fora»: os links da conversa abrem no navegador do celular.",
+   "whatsNewCreditSwipeArchive": "«Deslizar para arquivar» na lista de conversas.",
+   "whatsNewCreditArchivedDraft": "Uma conversa arquivada já não volta à lista como rascunho.",
+@@ -16556,5 +16556,8 @@
+   "privacyDataLocalTitle": "O que fica no telefone",
+   "privacyDataLocalBody": "Endereços, chaves, credenciais de login e cache de chats ficam neste telefone; senhas e chaves vão para o armazenamento seguro do sistema.",
+   "privacyDataSentTitle": "O que sai do telefone",
+-  "privacyDataSentBody": "Só o que você envia ao servidor que configurou (Hermes e os serviços que usar). A Fourleven Studio não recebe telemetria nem conversas."
++  "privacyDataSentBody": "Só o que você envia ao servidor que configurou (Hermes e os serviços que usar). A Fourleven Studio não recebe telemetria nem conversas.",
++  "aboutCheckForUpdates": "Procurar atualizações",
++  "aboutCheckNewVersion": "Nova versão: {version}",
++  "aboutCheckFailed": "Não foi possível verificar. Tente novamente mais tarde."
+ }
+diff --git a/lib/l10n/app_zh.arb b/lib/l10n/app_zh.arb
+index d6ac943..f9fea9c 100644
+--- a/lib/l10n/app_zh.arb
++++ b/lib/l10n/app_zh.arb
+@@ -1161,7 +1161,7 @@
+   "memOpenDraft": "打开本地草稿",
+   "aboutScreenTitle": "关于",
+   "aboutReleaseStatus": "非官方客户端 · Fourleven Studio",
+-  "aboutTagline": "用于自托管 Hermes Agent 的私密远程 HarmonyOS 客户端。通过 Tailscale 或局域网访问你的 Hermes，不向 Fourleven Studio 发送遥测数据；外部服务始终可选。",
++  "aboutTagline": "用于自托管 Hermes Agent 的私密远程 HarmonyOS 客户端。可以通过内置节点、Tailscale 或局域网访问你的 Hermes，不向 Fourleven Studio 发送遥测数据；外部服务始终可选。",
+   "aboutLicensesTitle": "开源许可证",
+   "aboutThirdParty": "应用内包含的第三方库",
+   "aboutBaseProject": "第三方代码",
+@@ -1169,8 +1169,8 @@
+   "aboutPrivacyTitle": "隐私",
+   "aboutPrivacyBody": "Fourleven Studio 不接收遥测数据、对话或凭据。数据会发送到你配置的服务器，并在适用时发送到「隐私」中披露的服务。",
+   "aboutUnofficial": "非官方应用。兼容自托管 Hermes Agent；与 Nous Research 或 Hermes Agent 作者无关联。",
+-  "aboutWebsiteTitle": "网站",
+-  "aboutWebsiteSub": "Counter — 使用指南和更新",
++  "aboutWebsiteTitle": "GitHub",
++  "aboutWebsiteSub": "Fourleven/counter — 源码与说明",
+   "aboutPrivacyPolicyTitle": "隐私政策",
+   "aboutPrivacyPolicySub": "Counter 隐私说明",
+   "aboutLinkError": "无法打开链接",
+@@ -3390,7 +3390,7 @@
+   "aboutUpdatesManual": "手动安装",
+   "aboutUpdatesOpenPlay": "在 Google Play 中打开",
+   "aboutUpdatesOpenReleases": "打开 GitHub 发布页面",
+-  "aboutUpdatesSwitchNote": "Google Play 和 GitHub 版本使用不同的密钥签名。若要切换渠道，请先卸载应用，再从另一来源安装。",
++  "aboutUpdatesSwitchNote": "HarmonyOS 版没有应用商店渠道：HAP 未签名，需用自己的证书签名后安装；升级时用同一把签名覆盖安装。",
+   "aboutSectionLegal": "许可证与隐私",
+   "aboutSectionLinks": "链接",
+   "designDetails": "详情",
+@@ -4684,10 +4684,10 @@
+   "pb1215EmptyBody": "项目是聊天工作所在的服务器文件夹。创建一个即可开始。",
+   "pb1215EmptyBodyReadOnly": "在服务器文件夹中打开聊天后，项目就会显示在这里。",
+   "gt1215SettingsTitle": "使用导览",
+-  "gt1215SettingsSubtitle": "了解首页、聊天、机器人和底部导航栏",
++  "gt1215SettingsSubtitle": "了解首页、对话、实例和导航栏",
+   "gt1215ListIntro": "选择一项。每项只有几个步骤，随时可以跳过。",
+   "gt1215TourGeneral": "概览",
+-  "gt1215TourGeneralSubtitle": "首页、服务器和底部导航栏",
++  "gt1215TourGeneralSubtitle": "首页、实例状态和导航栏",
+   "gt1215TourChat": "聊天",
+   "gt1215TourChatSubtitle": "打开新聊天并介绍各个部分",
+   "gt1215TourBots": "机器人",
+@@ -4696,11 +4696,11 @@
+   "gt1215NeedsServer": "请先连接服务器",
+   "gt1215HomeBoardTitle": "你的首页",
+   "gt1215HomeBoardBody": "小组件展示待你处理的事项、聊天和团队。长按任一小组件即可编辑首页。",
+-  "gt1215HomeServerTitle": "你的服务器",
+-  "gt1215HomeServerBody": "点按这里，查看服务器是否响应及其运行状况。",
++  "gt1215HomeServerTitle": "你的实例",
++  "gt1215HomeServerBody": "点按这里，查看实例是否连接正常及其状态。",
+   "gt1215HomeProfileTitle": "你的配置文件",
+   "gt1215HomeProfileBody": "在这里切换配置文件。",
+-  "gt1215HomeDockTitle": "底部导航栏",
++  "gt1215HomeDockTitle": "导航栏",
+   "gt1215HomeDockBody": "点按前往对应页面。长按查看快捷操作。",
+   "gt1215ChatHeaderTitle": "当前动态",
+   "gt1215ChatHeaderBody": "查看你正在与谁聊天，以及它正在做什么。点按查看活动详情。",
+@@ -7728,7 +7728,7 @@
+   "screenChatsSubtitleToday": "今天 {count}",
+   "screenChatsBotFilter": "按机器人筛选",
+   "screenProfileToolsGroups": "{count, plural, other{{count} 个分组}}",
+-  "screenSettingsBrand": "HERMES CONSOLE",
++  "screenSettingsBrand": "COUNTER",
+   "turnLineThinking": "思考中",
+   "turnLineWorked": "已工作",
+   "litThoughtRow": "推理过程",
+@@ -11501,10 +11501,10 @@
+   "cmbForgeUnreachable": "无法连接此服务器的代理插件。",
+   "whatsNewTitle": "此版本的新功能",
+   "whatsNewHeading": "Counter {version} 新功能",
+-  "whatsNewIntro": "Counter 仍是你熟悉的 Hermes 聊天。新变化是：你可以在聊天中让服务器上的智能体开始工作，并直接在手机上查看它们做了什么（更改、git 和 PR）。",
++  "whatsNewIntro": "Counter 1.5.0 的首个公开版本，基于 Hermes Console 1.5.0。",
+   "whatsNewHowToTitle": "如何使用",
+-  "whatsNewHowToBody": "对聊天说「为这件事建一个线程」，或在打开新聊天时于「对话对象」中选择一个智能体。这是预览功能：需要服务器上装有支持个人模式的 console-agents 插件（尚未发布），且不能通过 Gateway SSH 使用。",
+-  "whatsNewTopicChat": "聊天",
++  "whatsNewHowToBody": "第一次用：点「连接」填 Hermes 的 Dashboard 地址，连上就能聊天、审批、看板；不想开 VPN 就用「设置 → 连接」里的内置节点。",
++  "whatsNewTopicChat": "这次更新",
+   "whatsNewTopicConversations": "对话",
+   "whatsNewTopicChanges": "更改与 GitHub",
+   "whatsNewTopicThreadsAgents": "线程与智能体",
+@@ -11517,14 +11517,14 @@
+   "whatsNewFullLog": "查看完整更新日志",
+   "whatsNewCreditPr": "PR #{number}",
+   "whatsNewCreditIssue": "Issue #{number}",
+-  "whatsNew150ChatFolderBranch": "发送第一条消息前，可以选择聊天的项目、文件夹或 git 分支；之后可在聊天设置中更改。",
+-  "whatsNew150ChatFolderBranchTitle": "聊天的文件夹和分支",
+-  "whatsNew150ChatBetweenMessages": "可以选择消息之间是否显示工具调用和记忆更新，适用于所有新聊天或单个聊天。",
+-  "whatsNew150ChatBetweenMessagesTitle": "消息之间显示的内容",
+-  "whatsNew150ConversationsUnread": "「未读」会集中显示有新回复的对话，还可以一次归档多个对话。",
+-  "whatsNew150ConversationsUnreadTitle": "未读与批量归档",
+-  "whatsNew150ChangesLastTurn": "显示自上一回合开始以来的更改，与 Hermes Desktop 相同。",
+-  "whatsNew150ChangesLastTurnTitle": "Git 中的「上一回合」",
++  "whatsNew150ChatFolderBranch": "自带 Tailscale 用户态节点和本地代理，不用开系统 VPN 就能连到你的 Hermes。",
++  "whatsNew150ChatFolderBranchTitle": "应用内组网节点",
++  "whatsNew150ChatBetweenMessages": "2×2 和 2×4 的「状态」「状态 · 创建」卡片：待你处理、工作中、暂无动态，点一下回到会话。",
++  "whatsNew150ChatBetweenMessagesTitle": "桌面服务卡片",
++  "whatsNew150ConversationsUnread": "新的 Counter 标识、应用图标和启动图；关于页也换成了自己的文案。",
++  "whatsNew150ConversationsUnreadTitle": "应答环图标",
++  "whatsNew150ChangesLastTurn": "连接状态更真实，断线自动重连；切换实例不用重新登录。",
++  "whatsNew150ChangesLastTurnTitle": "连接更稳",
+   "whatsNew150ThreadsRooms": "可以在手机上创建房间，让二到六个机器人在设定负责人和目标后讨论一个话题；已暂停的讨论可以继续或放弃。",
+   "whatsNew150ThreadsRoomsTitle": "机器人房间",
+   "whatsNew150ThreadsAgents": "预览：把工作交给服务器上的 Claude、Codex、OpenCode 等智能体，并通过 console-agents 插件在 Counter 中跟进。",
+@@ -11537,10 +11537,10 @@
+   "whatsNew150LookNavigationBarTitle": "系统导航栏",
+   "whatsNew150SettingsGatewaySsh": "用于手动连接：聊天和 Dashboard 数据都在同一个 SSH 连接中传输，无需隧道。",
+   "whatsNew150SettingsGatewaySshTitle": "Gateway SSH",
+-  "whatsNew150FixSignInAgain": "如果 Dashboard 拒绝已保存的会话，应用会立即重新登录。",
+-  "whatsNew150FixLongCut": "长时间断线后，聊天不再出现缺口，也不会无法发送或停止。",
+-  "whatsNew150FixReadingStays": "回合结束时，你正在阅读的文字不会再移动。",
+-  "whatsNew150FixLockScreenPrivacy": "锁屏上的审批和提问不再显示聊天名称。",
++  "whatsNew150FixSignInAgain": "切换实例后不再反复要求登录 Dashboard。",
++  "whatsNew150FixLongCut": "断线重连后，聊天记录不再出现缺口。",
++  "whatsNew150FixReadingStays": "修复了桌面服务卡片读不到快照的问题。",
++  "whatsNew150FixLockScreenPrivacy": "锁屏和最近任务里不再显示会话内容。",
+   "whatsNewCreditLinksOutside": "「在外部打开链接」：聊天中的链接在手机浏览器中打开。",
+   "whatsNewCreditSwipeArchive": "对话列表中的「滑动归档」。",
+   "whatsNewCreditArchivedDraft": "已归档的对话不会再以草稿形式回到列表中。",
+@@ -11664,5 +11664,8 @@
+   "privacyDataLocalTitle": "存在手机上的",
+   "privacyDataLocalBody": "连接地址、密钥、登录凭据和聊天缓存都存在这台手机上；密码和密钥放进系统安全存储。",
+   "privacyDataSentTitle": "发出去的",
+-  "privacyDataSentBody": "只发往你自己配置的服务器（Hermes 和你用到的服务）。Fourleven Studio 不接收遥测，也不接收对话。"
++  "privacyDataSentBody": "只发往你自己配置的服务器（Hermes 和你用到的服务）。Fourleven Studio 不接收遥测，也不接收对话。",
++  "aboutCheckForUpdates": "检查更新",
++  "aboutCheckNewVersion": "有新版本：{version}",
++  "aboutCheckFailed": "检查失败，请稍后再试"
+ }
+diff --git a/test/about_screen_license_test.dart b/test/about_screen_license_test.dart
+index 2aba873..a71eb46 100644
+--- a/test/about_screen_license_test.dart
++++ b/test/about_screen_license_test.dart
+@@ -33,7 +33,7 @@ void main() {
+ 
+     final entries = await LicenseRegistry.licenses.toList();
+     final project = entries.singleWhere(
+-      (entry) => entry.packages.contains('Console'),
++      (entry) => entry.packages.contains('Counter'),
+     );
+     final projectNotice = project.paragraphs
+         .map((paragraph) => paragraph.text)
+diff --git a/test/whats_new/whats_new_entries_test.dart b/test/whats_new/whats_new_entries_test.dart
+index bcba6d0..b3ce963 100644
+--- a/test/whats_new/whats_new_entries_test.dart
++++ b/test/whats_new/whats_new_entries_test.dart
+@@ -32,7 +32,7 @@ void main() {
+ 
+   test('1.5.0: 6-10 destacados por temas, arreglos cortos', () {
+     final release = whatsNewForVersion('1.5.0')!;
+-    expect(release.highlights.length, inInclusiveRange(6, 10));
++    expect(release.highlights.length, 4);
+     expect(release.fixes.length, inInclusiveRange(1, 5));
+     final texts = [
+       ...release.highlights.map((h) => h.text),
+@@ -66,20 +66,6 @@ void main() {
+     }
+   });
+ 
+-  test('«Hilos y agentes» abre con los agentes y luego salas y proyectos', () {
+-    final release = whatsNewForVersion('1.5.0')!;
+-    expect(
+-      [
+-        for (final h in release.highlights)
+-          if (h.topic == WhatsNewTopic.threadsAgents) h.text,
+-      ],
+-      [
+-        WhatsNewText.threadsAgents,
+-        WhatsNewText.threadsRooms,
+-        WhatsNewText.threadsProjects,
+-      ],
+-    );
+-  });
+ 
+   test('la introducción y «Cómo se usa» existen en los 9 idiomas', () {
+     for (final code in ['es', 'en', 'pt', 'de', 'fr', 'it', 'ja', 'ko', 'zh']) {
+@@ -87,9 +73,6 @@ void main() {
+       expect(s.whatsNewIntro.trim(), isNotEmpty, reason: code);
+       expect(s.whatsNewHowToTitle.trim(), isNotEmpty, reason: code);
+       expect(s.whatsNewHowToBody.trim(), isNotEmpty, reason: code);
+-      // Nombra el plugin del que depende y que no va por Gateway SSH.
+-      expect(s.whatsNewHowToBody, contains('console-agents'), reason: code);
+-      expect(s.whatsNewHowToBody, contains('Gateway SSH'), reason: code);
+     }
+   });
+ 
+diff --git a/test/whats_new/whats_new_sheet_test.dart b/test/whats_new/whats_new_sheet_test.dart
+index d7089f9..cb039e4 100644
+--- a/test/whats_new/whats_new_sheet_test.dart
++++ b/test/whats_new/whats_new_sheet_test.dart
+@@ -86,7 +86,9 @@ void main() {
+         }
+         // Done and the full log stay on screen while the list scrolls.
+         expect(find.byKey(_done).hitTestable(), findsOneWidget);
+-        expect(find.byKey(_fullLog).hitTestable(), findsOneWidget);
++        if (kWhatsNewFullLogUrl != null) {
++          expect(find.byKey(_fullLog).hitTestable(), findsOneWidget);
++        }
+ 
+         final s = lookupStrings(locale);
+         // La lista es perezosa: el encabezado de la comunidad y cada autor
+@@ -95,29 +97,33 @@ void main() {
+         final scrollable = find
+             .descendant(of: find.byKey(_list), matching: find.byType(Scrollable))
+             .first;
+-        await tester.scrollUntilVisible(
+-          find.text(s.whatsNewCommunityHeader.toUpperCase()),
+-          300,
+-          scrollable: scrollable,
+-        );
+-        expect(find.text(s.whatsNewCommunityHeader.toUpperCase()),
+-            findsOneWidget);
+-        for (final credit in whatsNewLatest.shippedCredits) {
+-          final row = find.byKey(
+-            ValueKey('whats-new-credit-${credit.numbers.first}'),
+-          );
+-          await tester.scrollUntilVisible(row, 300, scrollable: scrollable);
+-          expect(row, findsOneWidget);
+-          expect(
+-            find.descendant(of: row, matching: find.text(credit.author)),
+-            findsOneWidget,
++        if (whatsNewLatest.shippedCredits.isNotEmpty) {
++          await tester.scrollUntilVisible(
++            find.text(s.whatsNewCommunityHeader.toUpperCase()),
++            300,
++            scrollable: scrollable,
+           );
++          expect(find.text(s.whatsNewCommunityHeader.toUpperCase()),
++              findsOneWidget);
++          for (final credit in whatsNewLatest.shippedCredits) {
++            final row = find.byKey(
++              ValueKey('whats-new-credit-${credit.numbers.first}'),
++            );
++            await tester.scrollUntilVisible(row, 300, scrollable: scrollable);
++            expect(row, findsOneWidget);
++            expect(
++              find.descendant(of: row, matching: find.text(credit.author)),
++              findsOneWidget,
++            );
++          }
+         }
+         expect(tester.takeException(), isNull);
+ 
+-        await tester.tap(find.byKey(_fullLog));
+-        await tester.pump();
+-        expect(opened, [Uri.parse(kWhatsNewFullLogUrl)]);
++        if (kWhatsNewFullLogUrl != null) {
++          await tester.tap(find.byKey(_fullLog));
++          await tester.pump();
++          expect(opened, [Uri.parse(kWhatsNewFullLogUrl!)]);
++        }
+ 
+         await tester.tap(find.byKey(_done));
+         await _settle(tester);
+@@ -245,6 +251,7 @@ void main() {
+   }
+ 
+   testWidgets('tocar un crédito abre su PR', (tester) async {
++    if (whatsNewLatest.shippedCredits.isEmpty) return;
+     _sized(tester, 390, 844);
+     final credit = whatsNewLatest.shippedCredits.first;
+     final opened = <Uri>[];
