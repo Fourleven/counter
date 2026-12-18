@@ -637,6 +637,18 @@ diff --git a/test/whats_new/whats_new_launcher_test.dart b/test/whats_new/whats_
      h.launcher.start();
      await _frames(tester);
      expect(h.shown, hasLength(1));
+diff --git a/pubspec.yaml b/pubspec.yaml
+--- a/pubspec.yaml
++++ b/pubspec.yaml
+@@ -1,7 +1,7 @@
+ name: hermes_android
+ description: "Hermes Agent — chat with your Hermes Gateway API Server over LAN. SSE streaming, Bearer auth, session management."
+ publish_to: 'none'
+-version: 1.5.0+14050
++version: 1.5.0+14051
+ 
+ environment:
+   sdk: ^3.13.0
 diff --git a/test/whats_new/whats_new_gate_test.dart b/test/whats_new/whats_new_gate_test.dart
 --- a/test/whats_new/whats_new_gate_test.dart
 +++ b/test/whats_new/whats_new_gate_test.dart
