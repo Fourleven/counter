@@ -1,0 +1,209 @@
+diff --git a/lib/core/screens/chat_screen.dart b/lib/core/screens/chat_screen.dart
+--- a/lib/core/screens/chat_screen.dart
++++ b/lib/core/screens/chat_screen.dart
+@@ -28487,12 +28487,14 @@
+ 
+   Widget _toggle(BuildContext context, {required bool expanded}) {
+     final strings = Strings.of(context);
++    final colors = Theme.of(context).hermes;
+     return Padding(
+       padding: const EdgeInsets.only(top: 2),
+       child: TextButton(
+         key: const ValueKey('user-message-fold-toggle'),
+         onPressed: () => setState(() => _expanded = !_expanded),
+         style: TextButton.styleFrom(
++          foregroundColor: colors.textSecondary,
+           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+           minimumSize: const Size(0, 36),
+           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+@@ -28500,7 +28502,7 @@
+         ),
+         child: Text(
+           expanded ? strings.mp1215ShowLess : strings.mp1215ShowMore,
+-          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
++          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
+         ),
+       ),
+     );
+@@ -28595,7 +28597,7 @@
+             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+             decoration: BoxDecoration(
+               color: colors.accent.withValues(alpha: 0.08),
+-              borderRadius: BorderRadius.circular(14),
++              borderRadius: BorderRadius.circular(HermesRadius.tag),
+               border: Border.all(color: colors.accent.withValues(alpha: 0.25)),
+             ),
+             child: Row(
+@@ -28608,7 +28610,7 @@
+                     '${block.label} · $size',
+                     style: theme.textTheme.bodySmall?.copyWith(
+                       color: colors.accent,
+-                      fontWeight: FontWeight.w600,
++                      fontWeight: FontWeight.w500,
+                       fontSize: 12,
+                     ),
+                   ),
+@@ -28627,13 +28629,13 @@
+         ),
+         if (_open)
+           Padding(
+-            padding: const EdgeInsets.only(top: 6),
++            padding: const EdgeInsets.only(top: HermesSpace.x2),
+             child: Container(
+               constraints: const BoxConstraints(maxHeight: 220),
+-              padding: const EdgeInsets.all(10),
++              padding: const EdgeInsets.all(HermesSpace.x3),
+               decoration: BoxDecoration(
+                 color: colors.textPrimary.withValues(alpha: 0.05),
+-                borderRadius: BorderRadius.circular(10),
++                borderRadius: BorderRadius.circular(HermesRadius.card),
+               ),
+               child: SingleChildScrollView(
+                 child: Text(
+@@ -28861,11 +28863,11 @@
+                                 if (parsed.text.isNotEmpty)
+                                   // `@url:`/`@file:` references read as chips, not
+                                   // as raw directives with a backtick fence. A long
+-                                  // prompt folds to six lines with a fade and an
++                                  // prompt folds to ten lines with a fade and an
+                                   // expand toggle (Desktop clamps its pinned prompt
+                                   // the same way).
+                                   _CollapsibleUserText(
+-                                    maxLines: 6,
++                                    maxLines: 10,
+                                     bubbleColor: bubbleColor,
+                                     child: UserMessageText(
+                                       data: parsed.text,
+diff --git a/test/chat_content_entry_test.dart b/test/chat_content_entry_test.dart
+--- a/test/chat_content_entry_test.dart
++++ b/test/chat_content_entry_test.dart
+@@ -599,7 +599,7 @@
+     );
+   });
+ 
+-  testWidgets('un prompt largo se pliega a seis líneas y se despliega', (
++  testWidgets('un prompt largo se pliega a diez líneas y se despliega', (
+     tester,
+   ) async {
+     final longText = List.generate(
+diff --git a/lib/core/screens/instance_edit_screen.dart b/lib/core/screens/instance_edit_screen.dart
+--- a/lib/core/screens/instance_edit_screen.dart
++++ b/lib/core/screens/instance_edit_screen.dart
+@@ -1625,21 +1625,19 @@
+           design.HermesListGroup(
+             children: [
+               Padding(
+-                padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+-                child: DropdownButton<ConnectionRouteMode>(
++                padding: const EdgeInsets.all(design.HermesSpace.x3),
++                child: design.HermesSelectField<ConnectionRouteMode>(
+                   key: const ValueKey('instance-route-mode'),
+                   value: _routeMode,
+-                  isExpanded: true,
+-                  items: [
++                  decoration: const InputDecoration(),
++                  options: [
+                     for (final mode in ConnectionRouteMode.values)
+-                      DropdownMenuItem(
++                      design.HermesOption(
+                         value: mode,
+-                        child: Text(_routeModeLabel(s, mode)),
++                        label: _routeModeLabel(s, mode),
+                       ),
+                   ],
+-                  onChanged: (v) {
+-                    if (v != null) setState(() => _routeMode = v);
+-                  },
++                  onChanged: (v) => setState(() => _routeMode = v),
+                 ),
+               ),
+             ],
+diff --git a/lib/core/screens/tsnet_probe_screen.dart b/lib/core/screens/tsnet_probe_screen.dart
+--- a/lib/core/screens/tsnet_probe_screen.dart
++++ b/lib/core/screens/tsnet_probe_screen.dart
+@@ -6,6 +6,7 @@
+ 
+ import '../../l10n/app_localizations.dart';
+ import '../design/hicons.dart';
++import '../design/tokens.dart';
+ import '../services/embedded_tunnel_connector.dart';
+ import '../services/tsnet_auto.dart';
+ import '../services/tailnet_acl.dart';
+@@ -391,7 +392,7 @@
+             padding: const EdgeInsets.all(12),
+             decoration: BoxDecoration(
+               color: colors.surface,
+-              borderRadius: BorderRadius.circular(12),
++              borderRadius: BorderRadius.circular(HermesRadius.control),
+               border: Border.all(color: colors.divider),
+             ),
+             child: SelectableText(
+diff --git a/lib/core/screens/onboarding/manual_connect_page.dart b/lib/core/screens/onboarding/manual_connect_page.dart
+--- a/lib/core/screens/onboarding/manual_connect_page.dart
++++ b/lib/core/screens/onboarding/manual_connect_page.dart
+@@ -20,7 +20,8 @@
+         HermesOption,
+         HermesSelectField,
+         HermesSpace,
+-        HermesType;
++        HermesType,
++        showHermesOptions;
+ import '../../services/dashboard_address.dart';
+ import '../../services/native_password_login.dart';
+ import '../../services/server_warmup.dart' show isNousCloudHost;
+@@ -698,40 +699,23 @@
+       });
+       return;
+     }
+-    final picked = await showModalBottomSheet<TsnetPeer>(
++    final picked = await showHermesOptions<TsnetPeer>(
+       context: context,
+-      showDragHandle: true,
+-      builder: (sheetContext) {
+-        final theme = Theme.of(sheetContext);
+-        return SafeArea(
+-          child: ListView(
+-            shrinkWrap: true,
+-            padding: const EdgeInsets.only(bottom: 12),
+-            children: [
+-              Padding(
+-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+-                child: Text(s.embPickTarget, style: theme.textTheme.titleMedium),
+-              ),
+-              for (final peer in peers)
+-                ListTile(
+-                  leading: const Icon(Icons.computer_outlined),
+-                  title: Text(peer.displayName),
+-                  subtitle: Text(
+-                    [
+-                      peer.ipv4,
+-                      if (peer.os.isNotEmpty) peer.os,
+-                      peer.online ? s.embOnline : s.embOffline,
+-                    ].join(' · '),
+-                  ),
+-                  trailing: peer.online
+-                      ? const Icon(Icons.circle, size: 10, color: Colors.green)
+-                      : null,
+-                  onTap: () => Navigator.of(sheetContext).pop(peer),
+-                ),
+-            ],
++      title: s.embPickTarget,
++      surfaceKey: const ValueKey('embedded-peer-picker'),
++      options: [
++        for (final peer in peers)
++          HermesOption<TsnetPeer>(
++            value: peer,
++            label: peer.displayName,
++            subtitle: [
++              peer.ipv4,
++              if (peer.os.isNotEmpty) peer.os,
++              peer.online ? s.embOnline : s.embOffline,
++            ].join(' · '),
++            icon: HIcons.computer_outlined,
+           ),
+-        );
+-      },
++      ],
+     );
+     if (picked == null || !mounted) return;
+     setState(() {

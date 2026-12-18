@@ -124,3 +124,17 @@
   upstream: 上游只认 `<memory-context>` 与 `<omh-context>`，不认我们的钩子块；也没有长气泡折叠；getDouble 直强转。
   drop_when: 上游有 hook 上下文折叠/长消息折叠，或修掉 OHOS int→double 读值时替换。
   conflict_risk: chat_screen.dart、memory_context.dart、transcript_search.dart、ssh_terminal_screen.dart、workspace/companion/code_view prefs、新增 2 个 util + 2 个测试
+
+- id: batch26-chip-style-fold-lines
+  file: 0023-batch26-chip-style-fold-lines.patch
+  why: >-
+    用户真机反馈：长提示词折叠 6 行太短 → 放宽到 10 行；钩子 chip 的展开块圆角 10 太锐利、chip 圆角 14 不是设计
+    token → 展开块用 HermesRadius.card、chip 用 HermesRadius.tag，内边距走 HermesSpace；chip 字重 w600→w500、
+    展开/收起按钮字重 w600→w500 并用次要文字色。实例编辑页「路由方式」原来是我们塞的 Material DropdownButton，
+    弹层是四方角的 Material 菜单 → 换成 `HermesSelectField`（走全局 options 浮层，和 App 其他选择器一致）；
+    tsnet 诊断页里 ACL 模板盒子的圆角 12 也改用 `HermesRadius.control`。手动连接页的
+    「选择内置节点里的设备」还用了 `showModalBottomSheet` + 原生 ListTile/绿色 Icons.circle（违反仓里的
+    no_bottom_sheet 契约）→ 换成 `showHermesOptions` + `HermesOption` 浮层列表。
+  upstream: 上游没有这两块控件；上游自己的选择器本来就走 HermesSelectField。
+  drop_when: 随 0022 一起被上游同类实现替换。
+  conflict_risk: chat_screen.dart（_CollapsibleUserText / _HookContextChip 样式）、test/chat_content_entry_test.dart 名称、instance_edit_screen.dart（路由方式选择器）、tsnet_probe_screen.dart（ACL 盒圆角）
