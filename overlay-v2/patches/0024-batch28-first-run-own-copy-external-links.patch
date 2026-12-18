@@ -10,6 +10,24 @@ diff --git a/lib/l10n/app_zh.arb b/lib/l10n/app_zh.arb
    "nacWayNousPageBody": "登录 Nous Portal，复制你的代理地址后回到这里，应用会自动使用。",
    "nacWayNousAddressHint": "name.agents.nousresearch.com",
    "nacWayNousHostOk": "Nous Cloud 服务器",
+@@ -7695,7 +7695,7 @@
+   "galleryYesterday": "昨天",
+   "galleryTileLabel": "{name}，来自{conversation}",
+   "onbFlowTitle": "连接智能体",
+-  "onbFlowBody": "选择 Counter 连接 Hermes 的方式。直接输入 Dashboard 地址是最直接的方法。",
++  "onbFlowBody": "选择 Counter 连接 Hermes 的方式。推荐用内置节点入网，走加密连接。",
+   "onbFlowServer": "连接到我的服务器",
+   "onbFlowPair": "用设置命令配对",
+   "onbFlowQr": "扫描二维码",
+@@ -7796,7 +7796,7 @@
+   "cnxTabSsh": "SSH",
+   "cnxTabEmbedded": "应用入网",
+   "cnxEmbeddedTitle": "应用入网",
+-  "cnxEmbeddedBody": "不用开系统 VPN。Counter 会以独立节点身份加入你的虚拟网络，只连接 Hermes，不接管整台手机。",
++  "cnxEmbeddedBody": "推荐：不用开系统 VPN。Counter 用独立的内置节点、以加密连接直接连到你的 Hermes，不接管整台手机。",
+   "cnxEmbeddedSettings": "应用入网",
+   "cnxEmbeddedSettingsSub": "不用开系统 VPN；管理入网、登录和可选目标。",
+   "sshGatewayMode": "通过 SSH 连接网关",
 diff --git a/lib/l10n/app_en.arb b/lib/l10n/app_en.arb
 --- a/lib/l10n/app_en.arb
 +++ b/lib/l10n/app_en.arb
@@ -22,6 +40,24 @@ diff --git a/lib/l10n/app_en.arb b/lib/l10n/app_en.arb
    "nacWayNousPageBody": "Sign in to Nous Portal, copy your agent's address and come back: the app uses it by itself.",
    "nacWayNousAddressHint": "name.agents.nousresearch.com",
    "nacWayNousHostOk": "Nous Cloud server",
+@@ -10781,7 +10781,7 @@
+   "galleryYesterday": "Yesterday",
+   "galleryTileLabel": "{name}, from {conversation}",
+   "onbFlowTitle": "Connect an agent",
+-  "onbFlowBody": "Choose how Counter reaches your Hermes. Typing the Dashboard address is the most direct way.",
++  "onbFlowBody": "Choose how Counter reaches your Hermes. We recommend the built-in node network, over an encrypted connection.",
+   "onbFlowServer": "Connect to my server",
+   "onbFlowPair": "Pair with a setup command",
+   "onbFlowQr": "Scan a QR code",
+@@ -10896,7 +10896,7 @@
+   "cnxTabSsh": "SSH",
+   "cnxTabEmbedded": "App network",
+   "cnxEmbeddedTitle": "App network",
+-  "cnxEmbeddedBody": "No system VPN. Counter joins your virtual network as an independent node and only connects to Hermes. It does not take over the phone.",
++  "cnxEmbeddedBody": "Recommended: no system VPN. Counter reaches your Hermes through its own built-in node over an encrypted connection, and does not take over the phone.",
+   "cnxEmbeddedSettings": "App network",
+   "cnxEmbeddedSettingsSub": "No system VPN; manage the app network, sign-in and optional targets.",
+   "sshGatewayMode": "Gateway SSH",
 diff --git a/lib/l10n/app_de.arb b/lib/l10n/app_de.arb
 --- a/lib/l10n/app_de.arb
 +++ b/lib/l10n/app_de.arb

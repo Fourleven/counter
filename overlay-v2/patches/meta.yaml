@@ -146,10 +146,10 @@
   file: 0024-batch28-first-run-own-copy-external-links.patch
   why: >-
     首登首页的「哪一个适合我」弹窗上游原文保留 3 行，只在后面追加我们自己的 2 行（扫码配对 / 链接配对，
-    走 counter-setup 配对命令）；上游卡片文案（Nous Portal / 手动 Dashboard / 扫码或查找）和欢迎语一律不动。
-    另：鸿蒙上 url_launcher 的 inAppBrowserView 落到 pages/HermesInAppBrowser（ArkWeb）是白屏，两处
-    （打开 Nous Portal / OAuth AccountLinkScreen）改为 externalApplication 直接开系统浏览器（与上游
-    「system browser tab」原意一致）。
+    走 counter-setup 配对命令）；其余上游卡片文案不动。只改两处：欢迎语从「直接输入 Dashboard 最直接」改成
+    「推荐用内置节点入网，走加密连接」；「应用入网」卡片正文点明推荐 + 加密连接。另：鸿蒙上 url_launcher 的
+    inAppBrowserView 落到 pages/HermesInAppBrowser（ArkWeb）是白屏，两处（打开 Nous Portal / OAuth
+    AccountLinkScreen）改为 externalApplication 直接开系统浏览器（与上游「system browser tab」原意一致）。
   upstream: 上游首登文案围绕 Nous Portal 与「安装码」；openAccountLinkPage 先试 inAppBrowserView 再 fallback。
   drop_when: 上游首登文案自带自定义方式或 url_launcher_ohos 修好 inAppBrowserView 可回退为原调用。
   conflict_risk: lib/l10n/app_*.arb（9 个）、manual_connect_page.dart、account_link_screen.dart、两个只数弹窗行数的测试
