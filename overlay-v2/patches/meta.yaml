@@ -75,3 +75,12 @@
   upstream: 上游的 App 设置首页没有应用入网入口；home_widget updateWidget 只对 Android 有效。
   drop_when: 上游设置页直接包含该入口时。
   conflict_risk: app_settings_screen.dart、l10n ARB、platform/ohos PortHomeWidgetPlugin.ets
+
+- id: fixes-whatsnew-icons-etc
+  file: 0018-fixes-whatsnew-icons-etc.patch
+  why: >-
+    新功能弹窗四个图标换成对得上的（组网/卡片/应答环/连接）；关于页发布页按钮补错误处理；
+    预加载的 _running 门提前到 await 前；卡片推送在 updateWidget 里去抖（120ms 合并成一次）。
+  upstream: 上游的新功能条目与图标按旧内容配套，预加载无并发门。
+  drop_when: 上游修好同类问题或我们重写这块。
+  conflict_risk: whats_new_sheet.dart、install_source_section.dart、session_preload_service.dart、platform/ohos PortHomeWidgetPlugin.ets

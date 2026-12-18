@@ -100,6 +100,7 @@ export class HomeWidgetStore {
 export class PortHomeWidgetPlugin implements FlutterPlugin, MethodCallHandler {
   private channel: MethodChannel | null = null;
   private ctx: common.Context | null = null;
+  private pushTimer: number = -1;
 
   onAttachedToEngine(binding: FlutterPluginBinding): void {
     this.ctx = binding.getApplicationContext();
@@ -169,6 +170,19 @@ export class PortHomeWidgetPlugin implements FlutterPlugin, MethodCallHandler {
     }
   }
 
+  /// Dart 写完快照后一次会连来好几个 updateWidget（每个 Android provider
+  /// 各一次），合并成 120ms 后的一次推送，推的还是最新那份快照。
+  private schedulePush(ctx: common.Context): void {
+    if (this.pushTimer >= 0) {
+      clearTimeout(this.pushTimer);
+      this.pushTimer = -1;
+    }
+    this.pushTimer = setTimeout(() => {
+      this.pushTimer = -1;
+      this.pushForms(ctx);
+    }, 120);
+  }
+
   onMethodCall(call: MethodCall, result: MethodResult): void {
     const ctx = this.ctx;
     if (ctx == null) {
@@ -221,7 +235,7 @@ export class PortHomeWidgetPlugin implements FlutterPlugin, MethodCallHandler {
       case 'updateWidget':
         // Dart 写完快照就来这一步：把最新快照推给桌面上每张卡片。
         hlog('home_widget updateWidget requested');
-        this.pushForms(ctx);
+        this.schedulePush(ctx);
         result.success(null);
         break;
       case 'setAppGroupId':

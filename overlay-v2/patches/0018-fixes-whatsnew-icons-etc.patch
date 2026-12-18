@@ -1,0 +1,352 @@
+diff --git a/lib/core/services/session_preload_service.dart b/lib/core/services/session_preload_service.dart
+index 7969c28..758ab22 100644
+--- a/lib/core/services/session_preload_service.dart
++++ b/lib/core/services/session_preload_service.dart
+@@ -156,156 +156,161 @@ class SessionPreloadService {
+         .take(settings.maxChats)
+         .toList(growable: false);
+     if (candidates.isEmpty) return;
+-
+-    final stamps = await _loadStamps(conn.id);
+-    final retryUntil = await _loadRetryUntil(conn.id);
+-    // Home calls preload after every successful refresh. If nothing changed
+-    // (same stamps, tail still cached, earlier failures still backed off),
+-    // return without starting a run and without writing start/done logs.
+-    final nowMs = DateTime.now().millisecondsSinceEpoch;
+-    var hasWork = false;
+-    for (final session in candidates) {
+-      final key = '$profile::${session.id}';
+-      final stamp = (session.updatedAt ?? session.startedAt).toInt();
+-      if ((retryUntil[key] ?? 0) > nowMs) continue;
+-      if (stamps[key] != stamp) {
+-        hasWork = true;
+-        break;
+-      }
+-      if (!await store.hasTail(
+-        connectionId: conn.id,
+-        profile: profile,
+-        storedSessionId: session.id,
+-      )) {
+-        hasWork = true;
+-        break;
+-      }
+-    }
+-    if (!hasWork) return;
+     _running = true;
+-    var done = 0;
+-    var failed = 0;
+-    progress.value = PreloadProgress(total: candidates.length, done: 0);
+-    SwitchDiagnostics.record('preload.start', {
+-      'connection': conn.id,
+-      'days': days,
+-      'total': candidates.length,
+-    });
+-    final client = DashboardClient.lazy(conn);
+-    var next = 0;
+-
+-    Future<void> worker() async {
+-      while (true) {
+-        final index = next++;
+-        if (index >= candidates.length) return;
+-        final session = candidates[index];
+-        final stamp = (session.updatedAt ?? session.startedAt).toInt();
++    try {
++      final stamps = await _loadStamps(conn.id);
++      final retryUntil = await _loadRetryUntil(conn.id);
++      // Home calls preload after every successful refresh. If nothing changed
++      // (same stamps, tail still cached, earlier failures still backed off),
++      // return without starting a run and without writing start/done logs.
++      final nowMs = DateTime.now().millisecondsSinceEpoch;
++      var hasWork = false;
++      for (final session in candidates) {
+         final key = '$profile::${session.id}';
+-        final runKey = '${conn.id}:$key';
+-        if (_retryUntil[key] != null &&
+-            _retryUntil[key]! > DateTime.now().millisecondsSinceEpoch) {
+-          done++;
+-          progress.value = progress.value.copyWith(done: done);
+-          continue;
+-        }
+-        final savedRetry = retryUntil[key];
+-        if (savedRetry != null &&
+-            savedRetry > DateTime.now().millisecondsSinceEpoch) {
+-          done++;
+-          progress.value = progress.value.copyWith(done: done);
+-          continue;
++        final stamp = (session.updatedAt ?? session.startedAt).toInt();
++        if ((retryUntil[key] ?? 0) > nowMs) continue;
++        if (stamps[key] != stamp) {
++          hasWork = true;
++          break;
+         }
+-        if (_doneStamp[runKey] == stamp && stamps[key] == stamp) {
+-          done++;
+-          progress.value = progress.value.copyWith(done: done);
+-          continue;
++        if (!await store.hasTail(
++          connectionId: conn.id,
++          profile: profile,
++          storedSessionId: session.id,
++        )) {
++          hasWork = true;
++          break;
+         }
+-        try {
+-          if (stamps[key] == stamp &&
+-              await store.hasTail(
+-                connectionId: conn.id,
+-                profile: profile,
+-                storedSessionId: session.id,
+-              )) {
+-            _doneStamp[runKey] = stamp;
++      }
++      if (!hasWork) return;
++      var done = 0;
++      var failed = 0;
++      progress.value = PreloadProgress(total: candidates.length, done: 0);
++      SwitchDiagnostics.record('preload.start', {
++        'connection': conn.id,
++        'days': days,
++        'total': candidates.length,
++      });
++      final client = DashboardClient.lazy(conn);
++      var next = 0;
++
++      Future<void> worker() async {
++        while (true) {
++          final index = next++;
++          if (index >= candidates.length) return;
++          final session = candidates[index];
++          final stamp = (session.updatedAt ?? session.startedAt).toInt();
++          final key = '$profile::${session.id}';
++          final runKey = '${conn.id}:$key';
++          if (_retryUntil[key] != null &&
++              _retryUntil[key]! > DateTime.now().millisecondsSinceEpoch) {
++            done++;
++            progress.value = progress.value.copyWith(done: done);
++            continue;
++          }
++          final savedRetry = retryUntil[key];
++          if (savedRetry != null &&
++              savedRetry > DateTime.now().millisecondsSinceEpoch) {
++            done++;
++            progress.value = progress.value.copyWith(done: done);
++            continue;
++          }
++          if (_doneStamp[runKey] == stamp && stamps[key] == stamp) {
+             done++;
+             progress.value = progress.value.copyWith(done: done);
+             continue;
+           }
+-          final page = await client.getSessionMessagesPage(
+-            session.id,
+-            profile: profile,
+-            limit: 80,
+-            offset: 0,
+-            inlineImages: false,
+-            maxBodyBytes: 512 * 1024,
+-          );
+-          retryUntil.remove(key);
+-          if (page.messages.isNotEmpty) {
+-            await store.saveTail(
+-              connectionId: conn.id,
++          try {
++            if (stamps[key] == stamp &&
++                await store.hasTail(
++                  connectionId: conn.id,
++                  profile: profile,
++                  storedSessionId: session.id,
++                )) {
++              _doneStamp[runKey] = stamp;
++              done++;
++              progress.value = progress.value.copyWith(done: done);
++              continue;
++            }
++            final page = await client.getSessionMessagesPage(
++              session.id,
+               profile: profile,
+-              storedSessionId: session.id,
+-              routeSessionId: session.id,
+-              aliases: {session.id},
+-              newestFirst: page.messages.reversed.toList(growable: false),
++              limit: 80,
++              offset: 0,
++              inlineImages: false,
++              maxBodyBytes: 512 * 1024,
+             );
+-            _doneStamp[runKey] = stamp;
+-            stamps[key] = stamp;
+-          }
+-        } catch (error) {
+-          final type = '${error.runtimeType}';
+-          if (type == 'SessionTranscriptTooLargeException') {
+-            // Too large for the preload cap: it will not shrink on the next
+-            // home refresh. Stamp it as skipped permanently so it is never
+-            // fetched again until the session itself changes.
+-            stamps[key] = stamp;
+-            _doneStamp[runKey] = stamp;
+-            _largeReported.add(runKey);
+             retryUntil.remove(key);
+-            SwitchDiagnostics.record('preload.session_skipped', {
+-              'connection': conn.id,
+-              'error': type,
+-            });
+-          } else {
+-            failed++;
+-            // Do not let a slow chat hammer the same proxy on every home
+-            // refresh; it competes with the active chat.
+-            final until = DateTime.now()
+-                .add(const Duration(minutes: 5))
+-                .millisecondsSinceEpoch;
+-            _retryUntil[key] = until;
+-            retryUntil[key] = until;
+-            SwitchDiagnostics.record('preload.session_failed', {
+-              'connection': conn.id,
+-              'error': type,
+-            });
++            if (page.messages.isNotEmpty) {
++              await store.saveTail(
++                connectionId: conn.id,
++                profile: profile,
++                storedSessionId: session.id,
++                routeSessionId: session.id,
++                aliases: {session.id},
++                newestFirst: page.messages.reversed.toList(growable: false),
++              );
++              _doneStamp[runKey] = stamp;
++              stamps[key] = stamp;
++            }
++          } catch (error) {
++            final type = '${error.runtimeType}';
++            if (type == 'SessionTranscriptTooLargeException') {
++              // Too large for the preload cap: it will not shrink on the next
++              // home refresh. Stamp it as skipped permanently so it is never
++              // fetched again until the session itself changes.
++              stamps[key] = stamp;
++              _doneStamp[runKey] = stamp;
++              _largeReported.add(runKey);
++              retryUntil.remove(key);
++              SwitchDiagnostics.record('preload.session_skipped', {
++                'connection': conn.id,
++                'error': type,
++              });
++            } else {
++              failed++;
++              // Do not let a slow chat hammer the same proxy on every home
++              // refresh; it competes with the active chat.
++              final until = DateTime.now()
++                  .add(const Duration(minutes: 5))
++                  .millisecondsSinceEpoch;
++              _retryUntil[key] = until;
++              retryUntil[key] = until;
++              SwitchDiagnostics.record('preload.session_failed', {
++                'connection': conn.id,
++                'error': type,
++              });
++            }
++          } finally {
++            done++;
++            progress.value = progress.value.copyWith(
++              done: done,
++              failed: failed,
++            );
+           }
+-        } finally {
+-          done++;
+-          progress.value = progress.value.copyWith(done: done, failed: failed);
+         }
+       }
+-    }
+ 
+-    try {
+-      await worker();
++      try {
++        await worker();
++      } finally {
++        client.close();
++        await _saveStamps(conn.id, stamps);
++        await _saveRetryUntil(conn.id, retryUntil);
++        progress.value = PreloadProgress(
++          done: done,
++          total: candidates.length,
++          failed: failed,
++        );
++        SwitchDiagnostics.record('preload.done', {
++          'connection': conn.id,
++          'done': done,
++          'total': candidates.length,
++          'failed': failed,
++        });
++      }
+     } finally {
+-      client.close();
+-      await _saveStamps(conn.id, stamps);
+-      await _saveRetryUntil(conn.id, retryUntil);
+       _running = false;
+-      progress.value = PreloadProgress(
+-        done: done,
+-        total: candidates.length,
+-        failed: failed,
+-      );
+-      SwitchDiagnostics.record('preload.done', {
+-        'connection': conn.id,
+-        'done': done,
+-        'total': candidates.length,
+-        'failed': failed,
+-      });
+     }
+   }
+ }
+diff --git a/lib/core/whats_new/whats_new_sheet.dart b/lib/core/whats_new/whats_new_sheet.dart
+index 8ead8f9..60345f7 100644
+--- a/lib/core/whats_new/whats_new_sheet.dart
++++ b/lib/core/whats_new/whats_new_sheet.dart
+@@ -352,10 +352,10 @@ class _Line extends StatelessWidget {
+ 
+ /// El icono de cada destacado: de línea, del tema, sin color propio.
+ IconData _highlightIcon(WhatsNewText text) => switch (text) {
+-  WhatsNewText.chatFolderBranch => HIcons.folder_open_outlined,
+-  WhatsNewText.chatBetweenMessages => HIcons.visibility_outlined,
+-  WhatsNewText.conversationsUnread => HIcons.mark_email_unread_outlined,
+-  WhatsNewText.changesLastTurn => HIcons.difference_outlined,
++  WhatsNewText.chatFolderBranch => HIcons.lan_outlined,
++  WhatsNewText.chatBetweenMessages => HIcons.dashboard_outlined,
++  WhatsNewText.conversationsUnread => HIcons.donut_large_rounded,
++  WhatsNewText.changesLastTurn => HIcons.network_check_rounded,
+   WhatsNewText.threadsAgents => HIcons.smart_toy_outlined,
+   WhatsNewText.threadsRooms => HIcons.groups_outlined,
+   WhatsNewText.threadsProjects => HIcons.folder_copy_outlined,
+diff --git a/lib/core/widgets/install_source_section.dart b/lib/core/widgets/install_source_section.dart
+index cfa3baa..e9161c8 100644
+--- a/lib/core/widgets/install_source_section.dart
++++ b/lib/core/widgets/install_source_section.dart
+@@ -66,10 +66,25 @@ class _InstallSourceSectionState extends State<InstallSourceSection> {
+                     ? s.aboutUpdatesOpenPlay
+                     : s.aboutUpdatesOpenReleases,
+                 showChevron: false,
+-                onTap: () => launchUrl(
+-                  Uri.parse(InstallSourceInfo.updateUrl(source)),
+-                  mode: LaunchMode.externalApplication,
+-                ),
++                onTap: () async {
++                  try {
++                    final ok = await launchUrl(
++                      Uri.parse(InstallSourceInfo.updateUrl(source)),
++                      mode: LaunchMode.externalApplication,
++                    );
++                    if (!ok && context.mounted) {
++                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
++                        SnackBar(content: Text(s.aboutLinkError)),
++                      );
++                    }
++                  } catch (_) {
++                    if (context.mounted) {
++                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
++                        SnackBar(content: Text(s.aboutLinkError)),
++                      );
++                    }
++                  }
++                },
+               ),
+           ],
+         ),
