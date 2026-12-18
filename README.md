@@ -18,6 +18,12 @@ Counter 是 **Hermes Agent** 的鸿蒙手机客户端，基于社区客户端
 - 许可：**GPL-3.0-only**（我们自己的改动也是）。分发时请保留 `LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES.md` 和 `LICENSES/`；**Counter 名称与「应答环」图标不在 GPL 授权内**，见 [`TRADEMARK.md`](TRADEMARK.md)
 - 不是 Hermes / hermes-console 官方产品，与上游作者没有隶属关系
 
+## 给个 Star · 一起找真机测试
+
+如果 Counter 对你有用，给个 **Star**（页面右上角 ⭐）吧——想让更多用 Hermes + 鸿蒙的人看到它，Star 是最直接的支持。
+
+后面可能会放出**测试包**（比如还在做的「连接多实例」、Hermes 在手机上本地运行），到时候会找更多**鸿蒙真机**一起验。交流群 / 联系方式以后可能补在这里；有真机、愿意帮忙试新版的，可以先 **Watch** 这个仓库，或者开 issue 报一下机型和系统版本。
+
 ## 功能
 
 - 连你自己的 Hermes 实例：Dashboard 的 REST + WebSocket，另有 SSH 通道；应用内还可以起一个 tsnet 节点直接进你的 Tailscale 网络
@@ -94,7 +100,7 @@ docs/                验证、审计记录、预览图
 
 - **鸿蒙平台层**（`overlay-v2/platform/ohos/`）：原生插件（通知、分享、扫码、相册/相机、保存到手机、安全存储、语音识别与 TTS、录音、音频播放、后台保活、Home Widget 数据桥、桌面服务卡片、文档预览、日志等）、`EntryAbility`、权限、资源、自编的 `libsqlite3.so`。
 - **应用内 tsnet 节点**（`overlay-v2/native/tsnet/` + `libhermes_tsnet.so`）：在手机里起一个 Tailscale 用户态节点和一个本地代理，不用开系统 VPN 就能连到你的实例。
-- **补丁**（`overlay-v2/patches/0001–0020`，跟到 2026-12-18 为止的改动）：平台 UI 分支、断线重试、审批兼容、主题、语音、品牌、许可证、国内默认搜索、诊断、后台保活/后台 socket/后台网络、附件兜底，12-13 之后的汇总（连接真相、预加载、隐私页、卡片数据等），以及 12-18 的「关不掉的提示/错误卡」修复（`notification.clear` 认 `scope`、全局 notice 句柄、`assistant_error` 移除）。
+- **补丁**（`overlay-v2/patches/0001–0022`，跟到 2026-12-18 为止的改动）：平台 UI 分支、断线重试、审批兼容、主题、语音、品牌、许可证、国内默认搜索、诊断、后台保活/后台 socket/后台网络、附件兜底，12-13 之后的汇总（连接真相、预加载、隐私页、卡片数据等），12-18 的「关不掉的提示/错误卡」修复（`notification.clear` 认 `scope`、全局 notice 句柄、`assistant_error` 移除），以及当天的附件缓存时间戳、release 错误面、钩子块折叠/长提示折叠、数值偏好读取修复。
 - **品牌**：Counter 这个名字、「应答环」图标（两个对话弧加一个点）和相应文案；应用图标／启动图／关于页都换成了自己的。
 - **中文文案与术语**、把应用内搜索默认改到 cn.bing.com 等本地化改动。
 - 我们自己的改动同样按 **GPL-3.0-only** 授权。

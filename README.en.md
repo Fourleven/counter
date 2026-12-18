@@ -22,6 +22,18 @@ native plugins, permissions, resources and build scripts on top of it.
   name and reply-ring mark are not covered** — see [`TRADEMARK.md`](TRADEMARK.md)
 - Not an official Hermes / hermes-console product; no affiliation with upstream
 
+## Star it · help us find test devices
+
+If Counter is useful to you, please give it a **Star** (top right ⭐) — that is
+the most direct way to help more Hermes + HarmonyOS users find it.
+
+We may publish **test builds** later (for example for the multi-instance
+connection and running Hermes locally on the phone, which are still in
+progress) and will be looking for more **HarmonyOS phones** to try them on. A
+chat group or contact details may be added here later; until then, **Watch**
+this repo or open an issue with your phone model and HarmonyOS version if you
+can help test new builds.
+
 ## Features
 
 - Connect to your own Hermes instance: Hermes Dashboard REST + WebSocket, an SSH channel, and an in-app tsnet node that joins your Tailscale network without the system VPN
@@ -101,7 +113,7 @@ not stored here; the repo only keeps our `overlay-v2/platform/ohos/`.
 
 - **HarmonyOS platform layer** (`overlay-v2/platform/ohos/`): native plugins (notifications, share, QR scanner, gallery/camera, save-to-device, secure storage, speech recognition & TTS, recording, audio playback, background keep-alive, Home Widget data bridge, home-screen service cards, document preview, logging, ...), `EntryAbility`, permissions, resources, our own `libsqlite3.so` build.
 - **In-app tsnet node** (`overlay-v2/native/tsnet/` + `libhermes_tsnet.so`): a Tailscale userspace node and local proxy inside the phone, so you can reach your instance without the system VPN.
-- **Patches** (`overlay-v2/patches/0001–0020`, changes up to 2026-12-18): platform UI branches, reconnect retry, approval compatibility, theme, voice, branding, licences, cn.bing default search, diagnostics, background keep-alive/socket/network, attachment fallback, the post 12-13 batch (connection truth, preloading, privacy page, card data, ...), and the 12-18 stuck-notice/error-card fixes (`notification.clear` scope, app-wide notice handles, `assistant_error` dismiss).
+- **Patches** (`overlay-v2/patches/0001–0022`, changes up to 2026-12-18): platform UI branches, reconnect retry, approval compatibility, theme, voice, branding, licences, cn.bing default search, diagnostics, background keep-alive/socket/network, attachment fallback, the post 12-13 batch (connection truth, preloading, privacy page, card data, ...), the 12-18 stuck-notice/error-card fixes (`notification.clear` scope, app-wide notice handles, `assistant_error` dismiss), and the same day's attachment-cache timestamp, release crash surface, hook-block / long-prompt folding and numeric preference reads.
 - **Brand**: the Counter name, the "reply ring" icon (two dialogue arcs and a dot) and matching copy; app icon, splash and about page are ours.
 - **Chinese copy and terminology**, switching in-app search to cn.bing.com and similar localisation work.
 - Our changes are released under **GPL-3.0-only** as well.
