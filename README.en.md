@@ -101,7 +101,7 @@ not stored here; the repo only keeps our `overlay-v2/platform/ohos/`.
 
 - **HarmonyOS platform layer** (`overlay-v2/platform/ohos/`): native plugins (notifications, share, QR scanner, gallery/camera, save-to-device, secure storage, speech recognition & TTS, recording, audio playback, background keep-alive, Home Widget data bridge, home-screen service cards, document preview, logging, ...), `EntryAbility`, permissions, resources, our own `libsqlite3.so` build.
 - **In-app tsnet node** (`overlay-v2/native/tsnet/` + `libhermes_tsnet.so`): a Tailscale userspace node and local proxy inside the phone, so you can reach your instance without the system VPN.
-- **Patches** (`overlay-v2/patches/0001–0018`, changes up to 2026-12-17): platform UI branches, reconnect retry, approval compatibility, theme, voice, branding, licences, cn.bing default search, diagnostics, background keep-alive/socket/network, attachment fallback, plus the post 12-13 batch (connection truth, preloading, privacy page, card data, ...).
+- **Patches** (`overlay-v2/patches/0001–0019`, changes up to 2026-12-17): platform UI branches, reconnect retry, approval compatibility, theme, voice, branding, licences, cn.bing default search, diagnostics, background keep-alive/socket/network, attachment fallback, plus the post 12-13 batch (connection truth, preloading, privacy page, card data, ...).
 - **Brand**: the Counter name, the "reply ring" icon (two dialogue arcs and a dot) and matching copy; app icon, splash and about page are ours.
 - **Chinese copy and terminology**, switching in-app search to cn.bing.com and similar localisation work.
 - Our changes are released under **GPL-3.0-only** as well.

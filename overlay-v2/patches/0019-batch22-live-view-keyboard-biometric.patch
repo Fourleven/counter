@@ -1,0 +1,486 @@
+diff --git a/lib/core/screens/about_screen.dart b/lib/core/screens/about_screen.dart
+index 3d200b9..379c7cd 100644
+--- a/lib/core/screens/about_screen.dart
++++ b/lib/core/screens/about_screen.dart
+@@ -1,5 +1,4 @@
+ import 'package:hermes_android/core/design/hicons.dart';
+-import 'dart:convert';
+ import 'package:flutter/foundation.dart';
+ import 'package:flutter/material.dart';
+ import 'package:flutter/services.dart';
+@@ -152,18 +151,24 @@ SOFTWARE.
+       _updateStatus = null;
+     });
+     String status;
++    final client = http.Client();
+     try {
+-      final res = await http
+-          .get(
+-            Uri.parse(
+-              'https://api.github.com/repos/Fourleven/counter/releases/latest',
+-            ),
+-            headers: const {'Accept': 'application/vnd.github+json'},
+-          )
+-          .timeout(const Duration(seconds: 12));
+-      if (res.statusCode != 200) throw Exception('http ${res.statusCode}');
+-      final data = jsonDecode(res.body) as Map<String, dynamic>;
+-      final tag = (data['tag_name'] ?? '').toString();
++      // github.com/.../releases/latest redirects to .../releases/tag/<tag>.
++      // Reading the Location avoids the anonymous API (60 requests/hour) and
++      // needs no token.
++      final req = http.Request(
++        'GET',
++        Uri.parse('${CounterBrand.repoUrl}/releases/latest'),
++      );
++      req.followRedirects = false;
++      final res = await client.send(req).timeout(const Duration(seconds: 12));
++      final location = res.headers['location'] ?? '';
++      await res.stream.drain<void>();
++      if (res.statusCode < 300 || res.statusCode >= 400 || location.isEmpty) {
++        throw Exception('http ${res.statusCode}');
++      }
++      final segments = Uri.parse(location).pathSegments;
++      final tag = segments.isEmpty ? '' : segments.last;
+       final m = RegExp(r'\d+\.\d+\.\d+').firstMatch(tag);
+       final latest = m?.group(0) ?? tag;
+       final current = _version.split('+').first.split('-').first;
+@@ -172,6 +177,8 @@ SOFTWARE.
+           : s.setStatusUpToDate;
+     } catch (_) {
+       status = s.aboutCheckFailed;
++    } finally {
++      client.close();
+     }
+     if (!mounted) return;
+     setState(() {
+@@ -266,9 +273,7 @@ SOFTWARE.
+               subtitle: s.aboutPrivacyBody,
+               subtitleMaxLines: 6,
+               onTap: () => Navigator.of(context).push(
+-                MaterialPageRoute<void>(
+-                  builder: (_) => const PrivacyScreen(),
+-                ),
++                MaterialPageRoute<void>(builder: (_) => const PrivacyScreen()),
+               ),
+             ),
+           ],
+diff --git a/lib/core/screens/lock_screen.dart b/lib/core/screens/lock_screen.dart
+index 2cdc79d..0756134 100644
+--- a/lib/core/screens/lock_screen.dart
++++ b/lib/core/screens/lock_screen.dart
+@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
+ import '../../l10n/app_localizations.dart';
+ import '../services/app_lock.dart';
+ import '../theme/app_theme.dart';
++import '../utils/secure_input.dart';
+ import '../theme/motion.dart';
+ import '../feedback/haptics.dart';
+ 
+@@ -210,7 +211,7 @@ class _LockScreenState extends State<LockScreen> {
+                       controller: _pinCtrl,
+                       autofocus: !_biometricsAvailable,
+                       obscureText: true,
+-                      keyboardType: TextInputType.number,
++                      keyboardType: securePinKeyboardType(),
+                       autocorrect: false,
+                       enableSuggestions: false,
+                       enableIMEPersonalizedLearning: false,
+diff --git a/lib/core/screens/security_info_screen.dart b/lib/core/screens/security_info_screen.dart
+index f5b8060..e2ffc6a 100644
+--- a/lib/core/screens/security_info_screen.dart
++++ b/lib/core/screens/security_info_screen.dart
+@@ -33,15 +33,15 @@ class SecurityInfoScreen extends StatefulWidget {
+   State<SecurityInfoScreen> createState() => _SecurityInfoScreenState();
+ }
+ 
+-class _SecurityInfoScreenState extends State<SecurityInfoScreen> {
++class _SecurityInfoScreenState extends State<SecurityInfoScreen>
++    with WidgetsBindingObserver {
+   AppLockService? _lock;
+   NotificationService? _notifications;
+   late ScreenSecurityService _screenSecurity;
+   BiometricAvailability _biometrics = BiometricAvailability.unknown;
+   bool _servicesLoaded = false;
+ 
+-  bool get _biometricsSupported =>
+-      _biometrics == BiometricAvailability.ready;
++  bool get _biometricsSupported => _biometrics == BiometricAvailability.ready;
+ 
+   /// Why biometrics are unusable, with the reason the probe found: "" never
+   /// tells the person whether the device lacks a sensor or nobody enrolled.
+@@ -57,6 +57,27 @@ class _SecurityInfoScreenState extends State<SecurityInfoScreen> {
+     }
+   }
+ 
++  @override
++  void initState() {
++    super.initState();
++    WidgetsBinding.instance.addObserver(this);
++  }
++
++  @override
++  void dispose() {
++    WidgetsBinding.instance.removeObserver(this);
++    super.dispose();
++  }
++
++  @override
++  void didChangeAppLifecycleState(AppLifecycleState state) {
++    // Coming back from the system settings (where a fingerprint may have been
++    // enrolled) re-reads availability instead of keeping the stale "no".
++    if (state == AppLifecycleState.resumed && _servicesLoaded) {
++      _checkBiometrics();
++    }
++  }
++
+   @override
+   void didChangeDependencies() {
+     super.didChangeDependencies();
+diff --git a/lib/core/services/connection_keepalive.dart b/lib/core/services/connection_keepalive.dart
+index 3207621..496536d 100644
+--- a/lib/core/services/connection_keepalive.dart
++++ b/lib/core/services/connection_keepalive.dart
+@@ -38,6 +38,40 @@ class ConnectionKeepAliveService with WidgetsBindingObserver {
+   String? _lastError;
+   String _keepAliveText = 'Counter';
+ 
++  /// Text of the running chat turn(s), shown in the live view instead of the
++  /// plain keep-alive line while a chat works.
++  final Map<String, String> _turnLines = {};
++  DateTime _lastTurnPush = DateTime.fromMillisecondsSinceEpoch(0);
++
++  String get _liveViewText =>
++      _turnLines.isNotEmpty ? _turnLines.values.last : _keepAliveText;
++
++  /// The live row of the chat turn [key] changed: null when it is over.
++  /// Pushes the system live view right away (at most every 2 s).
++  void setTurnLine(String key, String? line) {
++    if (line == null || line.isEmpty) {
++      if (_turnLines.remove(key) == null) return;
++    } else {
++      if (_turnLines[key] == line) return;
++      _turnLines[key] = line;
++    }
++    if (!_running) return;
++    final now = DateTime.now();
++    if (now.difference(_lastTurnPush) < const Duration(seconds: 2)) return;
++    _lastTurnPush = now;
++    unawaited(() async {
++      try {
++        await _channel.invokeMethod<bool>('update', {
++          'title': 'Counter',
++          'text': _liveViewText,
++          'progress': _progress,
++        });
++      } catch (_) {
++        // Missing channel (not OHOS) or a dead engine: the next tick retries.
++      }
++    }());
++  }
++
+   bool get running => _running;
+ 
+   void bind(ValueNotifier<String?> activeId) {
+@@ -105,7 +139,7 @@ class ConnectionKeepAliveService with WidgetsBindingObserver {
+       _keepAliveText = s.keepaliveActive;
+       final ok = await _channel.invokeMethod<bool>('start', {
+         'title': 'Counter',
+-        'text': _keepAliveText,
++        'text': _liveViewText,
+       });
+       if (ok == true) {
+         _running = true;
+@@ -142,7 +176,7 @@ class ConnectionKeepAliveService with WidgetsBindingObserver {
+     try {
+       final still = await _channel.invokeMethod<bool>('update', {
+         'title': 'Counter',
+-        'text': _keepAliveText,
++        'text': _liveViewText,
+         'progress': _progress,
+       });
+       SwitchDiagnostics.record('keepalive.tick', {
+diff --git a/lib/core/services/notifications/notification_service.dart b/lib/core/services/notifications/notification_service.dart
+index 249dba0..46d6660 100644
+--- a/lib/core/services/notifications/notification_service.dart
++++ b/lib/core/services/notifications/notification_service.dart
+@@ -1,4 +1,5 @@
+ import '../../utils/bot_mention_text.dart';
++
+ // Notificaciones locales del agente — 100% on-device, sin FCM/Google/push.
+ //
+ // Las dispara la propia app para avisar de eventos importantes mientras está
+@@ -36,6 +37,7 @@ import 'notification_preview.dart';
+ import 'live_turn_check.dart';
+ import 'live_turn_notifications.dart';
+ import 'notification_strings.dart';
++import '../connection_keepalive.dart';
+ import 'session_attention.dart';
+ import 'work_need_notices.dart';
+ 
+@@ -275,8 +277,9 @@ class NotificationOpen {
+ 
+ /// Confirma el resultado real de la navegación. Un destino diferido permanece
+ /// pendiente hasta que una ruta llegue a comprometerse.
+-typedef NotificationOpenHandler =
+-    FutureOr<NavigationDeliveryOutcome> Function(NotificationOpen open);
++typedef NotificationOpenHandler = FutureOr<NavigationDeliveryOutcome> Function(
++  NotificationOpen open,
++);
+ 
+ /// Aviso discreto para mostrar DENTRO de la app (una tarjeta flotante con acción
+ /// "Ir"), no como notificación del sistema. Se emite cuando un evento (respuesta
+@@ -703,6 +706,14 @@ class NotificationService
+   /// The turn of the chat registered as [key] changed; null when it is over
+   /// (its row leaves the tray). Silent: only a request or a failure alerts.
+   void liveTurnChanged(String key, LiveTurnSnapshot? turn) {
++    if (defaultTargetPlatform == TargetPlatform.ohos) {
++      // The system live view (实况窗) of the keep-alive shows what the turn
++      // is doing while it runs.
++      final line = turn == null
++          ? null
++          : NotifL10n.of(_prefs).livePhase(turn.phase);
++      ConnectionKeepAliveService.instance.setTurnLine(key, line);
++    }
+     unawaited(
+       _liveTurns
+           .update(
+@@ -3562,9 +3573,9 @@ class NotificationService
+     final source = stripBotMentionNote(raw ?? '')
+         .replaceAll(RegExp(r'[\u0000-\u001F\u007F-\u009F]'), ' ')
+         .replaceAll(RegExp(r'[\u202A-\u202E\u2066-\u2069]'), ' ');
+-    final compact = markdownToCompactText(
+-      source,
+-    ).replaceAll(RegExp(r'\s+'), ' ').trim();
++    final compact = markdownToCompactText(source)
++        .replaceAll(RegExp(r'\s+'), ' ')
++        .trim();
+     const maxRunes = 56;
+     final runes = compact.runes.toList(growable: false);
+     if (runes.length <= maxRunes) return compact;
+diff --git a/lib/core/utils/secure_input.dart b/lib/core/utils/secure_input.dart
+index 40afb27..392a871 100644
+--- a/lib/core/utils/secure_input.dart
++++ b/lib/core/utils/secure_input.dart
+@@ -16,3 +16,10 @@ TextInputType? secureKeyboardType(TextInputType? explicit) {
+   }
+   return null;
+ }
++
++/// PIN keypad: on HarmonyOS `visiblePassword` is what raises the system
++/// secure keyboard; elsewhere the numeric pad stays.
++TextInputType securePinKeyboardType() =>
++    defaultTargetPlatform == TargetPlatform.ohos
++    ? TextInputType.visiblePassword
++    : TextInputType.number;
+diff --git a/lib/core/widgets/interactive_prompt_card.dart b/lib/core/widgets/interactive_prompt_card.dart
+index e0abd5b..6978c45 100644
+--- a/lib/core/widgets/interactive_prompt_card.dart
++++ b/lib/core/widgets/interactive_prompt_card.dart
+@@ -1,4 +1,5 @@
+ import 'package:hermes_android/core/design/hicons.dart';
++
+ import 'dart:async';
+ import 'dart:convert';
+ 
+@@ -11,6 +12,7 @@ import '../services/interactive_prompt_reducer.dart';
+ import '../theme/app_theme.dart';
+ import '../theme/component_profile.dart';
+ import '../utils/plain_preview.dart';
++import '../utils/secure_input.dart';
+ import 'agent_name_scope.dart';
+ import 'chat/chat_markdown_body.dart' show kChatCodeFontFamily;
+ import 'chat/chat_plain_links.dart';
+@@ -32,6 +34,7 @@ class InteractivePromptCard extends StatefulWidget {
+   final bool busy;
+   final void Function(String value) onSubmit;
+   final FutureOr<void> Function(Map<String, String> answers)? onSubmitBatch;
++
+   /// «Detener tarea»: stops the whole turn.
+   final VoidCallback onCancel;
+ 
+@@ -496,7 +499,10 @@ class _InteractivePromptCardState extends State<InteractivePromptCard> {
+           content = Column(
+             mainAxisSize: MainAxisSize.min,
+             crossAxisAlignment: CrossAxisAlignment.stretch,
+-            children: [Flexible(child: upper), if (pinActions) footer],
++            children: [
++              Flexible(child: upper),
++              if (pinActions) footer,
++            ],
+           );
+         }
+         final chrome = HermesChrome.of(colors);
+@@ -680,7 +686,10 @@ class _InteractivePromptCardState extends State<InteractivePromptCard> {
+     return Column(
+       mainAxisSize: MainAxisSize.min,
+       crossAxisAlignment: CrossAxisAlignment.stretch,
+-      children: [body, ChatLinkList(urls: links)],
++      children: [
++        body,
++        ChatLinkList(urls: links),
++      ],
+     );
+   }
+ 
+@@ -689,7 +698,9 @@ class _InteractivePromptCardState extends State<InteractivePromptCard> {
+   double _scrollCap(BuildContext context, BoxConstraints constraints) {
+     final reserved = MediaQuery.textScalerOf(context).scale(240.0);
+     final screen = MediaQuery.sizeOf(context).height;
+-    final host = constraints.maxHeight.isFinite ? constraints.maxHeight : screen;
++    final host = constraints.maxHeight.isFinite
++        ? constraints.maxHeight
++        : screen;
+     final room = (host < screen ? host : screen) - reserved;
+     final half = screen * 0.5;
+     return (room < half ? room : half).clamp(96.0, double.infinity);
+@@ -904,6 +915,7 @@ class _InteractivePromptCardState extends State<InteractivePromptCard> {
+         controller: controller,
+         enabled: enabled,
+         obscureText: sensitive && _obscure,
++        keyboardType: sensitive ? secureKeyboardType(null) : null,
+         autocorrect: false,
+         enableSuggestions: !sensitive,
+         textInputAction: textInputAction,
+@@ -1038,11 +1050,7 @@ class _InteractivePromptCardState extends State<InteractivePromptCard> {
+       const chrome = 80.0;
+       final skipWidth = _skippable ? textWidth(skip) + chrome + 8 : 0.0;
+       final words =
+-          textWidth(cancel) +
+-              textWidth(confirm) +
+-              2 * chrome +
+-              8 +
+-              skipWidth <=
++          textWidth(cancel) + textWidth(confirm) + 2 * chrome + 8 + skipWidth <=
+           constraints.maxWidth;
+       return Wrap(
+         spacing: 8,
+diff --git a/lib/core/widgets/server_voice_control_surface.dart b/lib/core/widgets/server_voice_control_surface.dart
+index eb4b320..487b889 100644
+--- a/lib/core/widgets/server_voice_control_surface.dart
++++ b/lib/core/widgets/server_voice_control_surface.dart
+@@ -1,4 +1,5 @@
+ import 'package:hermes_android/core/design/hicons.dart';
++
+ import 'dart:async';
+ 
+ import 'package:flutter/material.dart';
+@@ -11,6 +12,7 @@ import '../theme/app_theme.dart';
+ import '../theme/readable_ink.dart';
+ import 'hermes_premium_ui.dart';
+ import 'hermes_ui.dart';
++import '../utils/secure_input.dart';
+ import '../feedback/feedback_policy.dart';
+ import '../design/hermes_design.dart' show HermesOption, HermesSelectField;
+ 
+@@ -293,7 +295,9 @@ class _ServerVoiceControlSurfaceState extends State<ServerVoiceControlSurface> {
+       }, profile: widget.profile);
+       if (!mounted) return;
+       _snack(
+-        s.voiceServerProviderChanged(_providerLabel(provider, Strings.of(context))),
++        s.voiceServerProviderChanged(
++          _providerLabel(provider, Strings.of(context)),
++        ),
+         FeedbackKind.routine,
+       );
+       widget.onServerChanged();
+@@ -1075,6 +1079,7 @@ class _ServerVoiceControlSurfaceState extends State<ServerVoiceControlSurface> {
+             controller: controller,
+             enabled: !widget.readOnly && !busy,
+             obscureText: env.secret != false,
++            keyboardType: env.secret != false ? secureKeyboardType(null) : null,
+             autocorrect: false,
+             enableSuggestions: false,
+             decoration: InputDecoration(
+@@ -1297,15 +1302,13 @@ class _ServerVoiceParametersEditorState
+         profile: widget.profile,
+       );
+       if (!mounted) return;
+-      AppFeedback.of(
+-        context,
+-      ).notify(FeedbackKind.routine, s.voiceServerParametersSaved);
++      AppFeedback.of(context)
++          .notify(FeedbackKind.routine, s.voiceServerParametersSaved);
+       Navigator.pop(context, true);
+     } catch (_) {
+       if (!mounted) return;
+-      AppFeedback.of(
+-        context,
+-      ).notify(FeedbackKind.error, s.voiceServerParametersFailed);
++      AppFeedback.of(context)
++          .notify(FeedbackKind.error, s.voiceServerParametersFailed);
+       setState(() => _saving = false);
+     }
+   }
+@@ -1466,7 +1469,10 @@ class _ServerVoiceParametersEditorState
+         decoration: _controlDecoration(colors),
+         options: [
+           for (final option in options)
+-            HermesOption(value: option, label: _providerLabel(option, Strings.of(context))),
++            HermesOption(
++              value: option,
++              label: _providerLabel(option, Strings.of(context)),
++            ),
+         ],
+         onChanged: widget.readOnly
+             ? null
+@@ -2004,22 +2010,23 @@ List<String> deduplicateServerVoiceSchemaFieldPaths({
+   return keys;
+ }
+ 
+-String _providerLabel(String value, Strings strings) => switch (value.toLowerCase()) {
+-  'edge' => 'Microsoft Edge TTS',
+-  'elevenlabs' => 'ElevenLabs',
+-  'openai' => 'OpenAI',
+-  'gemini' => 'Google Gemini',
+-  'xai' => 'xAI',
+-  'kittentts' => 'KittenTTS',
+-  'piper' => 'Piper',
+-  'neutts' => 'NeuTTS',
+-  'minimax' => 'MiniMax',
+-  'mistral' => 'Mistral',
+-  'deepinfra' => 'DeepInfra',
+-  'local' => strings.i18n131P6WhisperLocal,
+-  'groq' => 'Groq',
+-  _ => value,
+-};
++String _providerLabel(String value, Strings strings) =>
++    switch (value.toLowerCase()) {
++      'edge' => 'Microsoft Edge TTS',
++      'elevenlabs' => 'ElevenLabs',
++      'openai' => 'OpenAI',
++      'gemini' => 'Google Gemini',
++      'xai' => 'xAI',
++      'kittentts' => 'KittenTTS',
++      'piper' => 'Piper',
++      'neutts' => 'NeuTTS',
++      'minimax' => 'MiniMax',
++      'mistral' => 'Mistral',
++      'deepinfra' => 'DeepInfra',
++      'local' => strings.i18n131P6WhisperLocal,
++      'groq' => 'Groq',
++      _ => value,
++    };
+ 
+ const Set<String> _officialVoiceOptionPaths = {
+   'tts.edge.voice',
+diff --git a/test/app_lock_gate_test.dart b/test/app_lock_gate_test.dart
+index f830b35..84d8b76 100644
+--- a/test/app_lock_gate_test.dart
++++ b/test/app_lock_gate_test.dart
+@@ -39,14 +39,14 @@ void main() {
+     await tester.pumpAndSettle();
+ 
+     // La pantalla de bloqueo cubre el contenido.
+-    expect(find.text('HERMES'), findsOneWidget);
++    expect(find.text('COUNTER'), findsOneWidget);
+ 
+     // Desbloquear: el gate debe retirar la pantalla sin crashear.
+     lock.unlock();
+     await tester.pumpAndSettle();
+ 
+     expect(tester.takeException(), isNull);
+-    expect(find.text('HERMES'), findsNothing);
++    expect(find.text('COUNTER'), findsNothing);
+   });
+ 
+   testWidgets('re-bloquear y desbloquear repetidas veces no rompe', (

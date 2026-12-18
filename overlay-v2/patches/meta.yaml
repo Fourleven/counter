@@ -84,3 +84,12 @@
   upstream: 上游的新功能条目与图标按旧内容配套，预加载无并发门。
   drop_when: 上游修好同类问题或我们重写这块。
   conflict_risk: whats_new_sheet.dart、install_source_section.dart、session_preload_service.dart、platform/ohos PortHomeWidgetPlugin.ets
+
+- id: batch22-live-view-keyboard-biometric
+  file: 0019-batch22-live-view-keyboard-biometric.patch
+  why: >-
+    实况窗随回合显示（连接保活的 LIVE_VIEW 文案跟回合状态）；安全键盘补三处（对话敏感输入、语音凭据、锁屏 PIN）；
+    生物识别回到前台重探；检查更新改用 releases/latest 的 302 取 tag；清空快照时同时清 JSON 文件。
+  upstream: 上游没有这些；Android 的 live update 在鸿蒙不生效。
+  drop_when: 上游提供同类能力时替换。
+  conflict_risk: lock_screen、secure_input、notification_service、connection_keepalive、about_screen、security_info_screen、platform/ohos PortHomeWidgetPlugin.ets

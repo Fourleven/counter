@@ -201,7 +201,19 @@ export class PortHomeWidgetPlugin implements FlutterPlugin, MethodCallHandler {
           return;
         }
         if (value == null) {
-          result.success(HomeWidgetStore.remove(ctx, key));
+          const removed = HomeWidgetStore.remove(ctx, key);
+          // 清空快照时把卡片进程读的 JSON 文件也清掉，不然卡片还读得到旧内容。
+          if (key == ATOMIC_SNAPSHOT_KEY) {
+            writeText(snapshotFilePath(ctx.filesDir), '');
+            this.schedulePush(ctx);
+          } else if (key == TASKS_SNAPSHOT_KEY) {
+            writeText(tasksFilePath(ctx.filesDir), '');
+            this.schedulePush(ctx);
+          } else if (key == CRON_SNAPSHOT_KEY) {
+            writeText(cronFilePath(ctx.filesDir), '');
+            this.schedulePush(ctx);
+          }
+          result.success(removed);
           return;
         }
         const ok = HomeWidgetStore.put(ctx, key, value as preferences.ValueType);
