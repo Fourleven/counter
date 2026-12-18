@@ -1,0 +1,629 @@
+diff --git a/lib/core/screens/chat_screen.dart b/lib/core/screens/chat_screen.dart
+index cfd5a2f..040ee8e 100644
+--- a/lib/core/screens/chat_screen.dart
++++ b/lib/core/screens/chat_screen.dart
+@@ -157,6 +157,7 @@ import '../models/desktop_control_center.dart' show SessionGoalSnapshot;
+ import '../services/hermes_update_monitor.dart';
+ import '../services/account_limits_controller.dart';
+ import '../services/active_chat_service.dart';
++import '../services/agent_notice_center.dart';
+ import '../services/connectivity_truth.dart';
+ import '../services/switch_diagnostics.dart';
+ import '../services/tsnet_auto.dart';
+@@ -4357,6 +4358,12 @@ class _ChatScreenState extends State<ChatScreen>
+     TsnetAutoService.instance.rechecking.addListener(_onEmbeddedHealthChanged);
+     ConnectivityTruthService.instance.addListener(_onTruthChanged);
+     unawaited(_restoreDraftAndRunInitialAction());
++    // A notice that arrived with no screen watching sits in the chat until a
++    // warning event wakes a screen; a screen that just mounted drains it now
++    // (initState has no Overlay yet, so after the first frame).
++    WidgetsBinding.instance.addPostFrameCallback((_) {
++      if (mounted && !_disposed) _showChatWarning();
++    });
+   }
+ 
+   bool get _usesEmbeddedConnection =>
+@@ -16462,15 +16469,10 @@ class _ChatScreenState extends State<ChatScreen>
+       (result.compressionStatus == null &&
+           result.accepted == DesktopCommandAcceptance.accepted);
+ 
+-  /// Agent notices on screen by their key (`notification.show`), so the same
+-  /// key replaces in place and `notification.clear` retires it, as Desktop's
+-  /// toasts are keyed (`store/agent-notices.ts`).
+-  final Map<String, HermesNoticeHandle> _agentNoticeHandles = {};
+-
+   void _showChatWarning() {
+     final notices = HermesNotice.of(context);
+     for (final key in _chat.takeClearedAgentNoticeKeys()) {
+-      _agentNoticeHandles.remove(key)?.dismiss();
++      AgentNoticeCenter.instance.dismiss(key);
+     }
+     final warning = _chat.takeTerminalWarning();
+     final notice = _chat.takeAgentNotice();
+@@ -16514,7 +16516,7 @@ class _ChatScreenState extends State<ChatScreen>
+       duration: notice.sticky ? null : notice.ttl,
+       id: key == null ? null : 'agent-notice:$key',
+     );
+-    if (key != null && handle != null) _agentNoticeHandles[key] = handle;
++    if (key != null) AgentNoticeCenter.instance.register(key, handle);
+   }
+ 
+   /// Desktop sends a provider-setup failure to provider setup
+@@ -16524,6 +16526,14 @@ class _ChatScreenState extends State<ChatScreen>
+   void _openProviderSetup() =>
+       _pushScreen(ModelsScreen(connection: widget.connection));
+ 
++  /// The user removed a failed-turn card: local only, see
++  /// [ActiveChat.dismissAssistantError].
++  void _dismissAssistantError(Map<String, dynamic> message) {
++    if (_chat.dismissAssistantError(message) && mounted) {
++      setState(() {});
++    }
++  }
++
+   void _pushScreen(Widget screen) {
+     Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
+   }
+@@ -24667,6 +24677,7 @@ class _ChatScreenState extends State<ChatScreen>
+         onSetUpProvider: readOnly ? null : _openProviderSetup,
+         onEditMessage: _editMessageOfError(msg),
+         onOpenBilling: _openBillingAction(billing),
++        onDismiss: () => _dismissAssistantError(msg),
+         onSignInFreeTier: readOnly ? null : _signInFreeTier,
+         freeTierSignInAvailable: _freeTierSignInAvailable,
+         // A retry may only be armed on the failed turn that is still the last
+@@ -26143,6 +26154,10 @@ class ChatErrorBubble extends StatefulWidget {
+   final VoidCallback? onEditMessage;
+   final VoidCallback? onOpenBilling;
+ 
++  /// Removes this card from the chat (local dismissal; the failed turn is
++  /// forgotten on this device). Painted as a discreet «Remove» action.
++  final VoidCallback? onDismiss;
++
+   /// Free-tier sign-in: only painted when [freeTierSignInAvailable] answers
+   /// true (checked once, when the details open).
+   final VoidCallback? onSignInFreeTier;
+@@ -26180,6 +26195,7 @@ class ChatErrorBubble extends StatefulWidget {
+     this.onSetUpProvider,
+     this.onEditMessage,
+     this.onOpenBilling,
++    this.onDismiss,
+     this.onSignInFreeTier,
+     this.freeTierSignInAvailable,
+     this.canArmRetry = false,
+@@ -26409,6 +26425,14 @@ class _ErrorBubbleState extends State<ChatErrorBubble> {
+                         outlined: false,
+                         onTap: () => setState(() => _expanded = !_expanded),
+                       ),
++                    if (widget.onDismiss != null)
++                      _ErrorBubbleAction(
++                        key: const ValueKey('chat-error-dismiss'),
++                        label: str.sRemove,
++                        color: colors.textSecondary,
++                        outlined: false,
++                        onTap: widget.onDismiss,
++                      ),
+                   ],
+                 ),
+               ],
+@@ -26810,6 +26834,14 @@ class _PlannedErrorCardState extends State<_PlannedErrorCard>
+                       outlined: false,
+                       onTap: _toggleDetails,
+                     ),
++                    if (_bubble.onDismiss != null)
++                      _ErrorBubbleAction(
++                        key: const ValueKey('chat-error-dismiss'),
++                        label: s.sRemove,
++                        color: colors.textSecondary,
++                        outlined: false,
++                        onTap: _bubble.onDismiss,
++                      ),
+                   ],
+                 ),
+                 if (_expanded)
+diff --git a/lib/core/services/active_chat_service.dart b/lib/core/services/active_chat_service.dart
+index 478f80b..907f34e 100644
+--- a/lib/core/services/active_chat_service.dart
++++ b/lib/core/services/active_chat_service.dart
+@@ -4,6 +4,7 @@ import '../bots/data/bot_delivery.dart' show BotDeliveryGateway;
+ import '../models/account_usage_limits.dart';
+ import '../models/bot_mention.dart';
+ import '../models/connection_request.dart';
++import 'agent_notice_center.dart';
+ import 'chat_stream_trace.dart';
+ import 'busy_input_mode.dart';
+ import 'connection_request_gateway.dart';
+@@ -5398,6 +5399,12 @@ class ActiveChat with WidgetsBindingObserver {
+   final Future<void> Function()? _onForegroundKeepAlive;
+   final ValueChanged<int?>? _onObservedFirstTokenLatency;
+   final ValueChanged<ActiveChatEvent>? _onEvent;
++
++  /// A `notification.clear` with `scope: account` arrived on this chat: the
++  /// account recovered for the whole backend, so the service tells every
++  /// other chat of the same connection/profile to drop its pending notice.
++  final void Function(String key)? _onAccountAgentNoticeClear;
++  final SharedPreferences? _prefs;
+   final List<CancelledTurnTombstone> _cancelledTurnTombstones;
+   final Future<void> Function(CancelledTurnTombstone)? _onCancelledTurn;
+   Future<void> _cancelledTurnPersistence = Future<void>.value();
+@@ -9383,8 +9390,38 @@ class ActiveChat with WidgetsBindingObserver {
+   AgentNotice? _agentNotice;
+ 
+   /// Keys of the agent notices Hermes retired (`notification.clear`), until
+-  /// the chat screen takes them.
++  /// the chat screen takes them. Bounded: with no screen listening nobody
++  /// drains it and a long-lived service would grow it forever.
+   final List<String> _clearedAgentNoticeKeys = [];
++
++  static const int _maxClearedAgentNoticeKeys = 32;
++
++  void _noteClearedAgentNoticeKey(String key) {
++    _clearedAgentNoticeKeys.add(key);
++    if (_clearedAgentNoticeKeys.length > _maxClearedAgentNoticeKeys) {
++      _clearedAgentNoticeKeys.removeRange(
++        0,
++        _clearedAgentNoticeKeys.length - _maxClearedAgentNoticeKeys,
++      );
++    }
++  }
++
++  /// The (connection, profile) backend of this chat, as Desktop's
++  /// `registryBackendScopeKey` scopes the notice claims.
++  String get _agentNoticeBackend => '${connection.id}\u0001$sessionProfile';
++
++  /// The session token of this chat inside its notice backend.
++  String get _agentNoticeOwner {
++    final session = logicalSessionId.isNotEmpty ? logicalSessionId : sessionId;
++    return session;
++  }
++
++  /// `assistant_error` rows the user removed by hand from this chat. Local
++  /// only (Hermes has no delete verb for a transcript row): remembered per
++  /// session so a reload does not bring the row back.
++  Set<String> _dismissedAssistantErrorKeys = <String>{};
++  bool _dismissedAssistantErrorsLoaded = false;
++
+   int? _terminalWarningEpoch;
+   String? _lastDurableTailIdentity;
+   bool _passiveActivityVisible = false;
+@@ -9568,7 +9605,9 @@ class ActiveChat with WidgetsBindingObserver {
+     final fingerprint = streaming
+         ? null
+         : _publicMessagesFingerprintOf(_messages);
+-    final displaySources = _applyDurablePrivateTranscriptVetoes(_messages);
++    final displaySources = _withoutDismissedAssistantErrors(
++      _applyDurablePrivateTranscriptVetoes(_messages),
++    );
+     final projected = _presentReplies(
+       _projectTranscriptForDisplay(
+         displaySources,
+@@ -9674,6 +9713,112 @@ class ActiveChat with WidgetsBindingObserver {
+     return keys;
+   }
+ 
++  /// Applies an account-scoped `notification.clear` to this chat: the
++  /// account recovered for the whole backend, so a pending notice for [key]
++  /// goes too (the sibling chat that got the frame broadcast it).
++  void applyAccountAgentNoticeClear(String key) {
++    final pending = _agentNotice;
++    if (pending == null || pending.key != key) return;
++    if (_terminalWarning == pending.text) _terminalWarning = null;
++    _agentNotice = null;
++    _noteClearedAgentNoticeKey(key);
++    _emit(ActiveChatEvent.warning);
++  }
++
++  String get _dismissedAssistantErrorsPrefsKey {
++    final session = logicalSessionId.isNotEmpty ? logicalSessionId : sessionId;
++    return 'chat.dismissedAssistantErrors.'
++        '${connection.id}.$sessionProfile.$session';
++  }
++
++  void _loadDismissedAssistantErrors() {
++    if (_dismissedAssistantErrorsLoaded) return;
++    _dismissedAssistantErrorsLoaded = true;
++    final saved = _prefs?.getStringList(_dismissedAssistantErrorsPrefsKey);
++    if (saved == null || saved.isEmpty) return;
++    _dismissedAssistantErrorKeys = <String>{...saved};
++  }
++
++  void _persistDismissedAssistantErrors() {
++    final prefs = _prefs;
++    if (prefs == null) return;
++    unawaited(
++      prefs.setStringList(
++        _dismissedAssistantErrorsPrefsKey,
++        _dismissedAssistantErrorKeys.toList(growable: false),
++      ),
++    );
++  }
++
++  /// Identity a dismissed `assistant_error` row is remembered under: the
++  /// client turn id when the row has one (unique per attempt, so a later
++  /// retry that fails again is a new row and shows), otherwise its text and
++  /// prompt.
++  String _assistantErrorDismissalKey(Map<String, dynamic> message) {
++    final turn = message['_clientTurnId'];
++    if (turn is String && turn.isNotEmpty) return 'turn:$turn';
++    final content = (message['content'] ?? '').toString();
++    final prompt = (message['_prompt'] ?? '').toString();
++    return 'text:${Object.hash(content, prompt)}';
++  }
++
++  List<Map<String, dynamic>> _withoutDismissedAssistantErrors(
++    List<Map<String, dynamic>> rows,
++  ) {
++    if (_dismissedAssistantErrorKeys.isEmpty) return rows;
++    return [
++      for (final message in rows)
++        if (message['role'] != 'assistant_error' ||
++            !_dismissedAssistantErrorKeys.contains(
++              _assistantErrorDismissalKey(message),
++            ))
++          message,
++    ];
++  }
++
++  /// Removes an `assistant_error` card at the user's request.
++  ///
++  /// [message] is the copy the chat screen shows (the projection strips the
++  /// private ids), so the internal row is matched by its text and prompt.
++  /// The dismissal stays on this device: the row leaves `_messages`, its
++  /// identity is remembered per session (prefs), and the `messages`
++  /// projection filters it out if a reload brings the row back. Nothing is
++  /// sent to Hermes, and a later failure of the same turn is a new row.
++  bool dismissAssistantError(Map<String, dynamic> message) {
++    if (message['role'] != 'assistant_error') return false;
++    final content = (message['content'] ?? '').toString();
++    final prompt = (message['_prompt'] ?? '').toString();
++    final index = _messages.indexWhere((row) {
++      if (row['role'] != 'assistant_error') return false;
++      if (identical(row, message)) return true;
++      return (row['content'] ?? '').toString() == content &&
++          (row['_prompt'] ?? '').toString() == prompt;
++    });
++    if (index < 0) return false;
++    final row = _messages.removeAt(index);
++    final projectionId = row['_localTranscriptProjectionId'];
++    if (projectionId is String && projectionId.isNotEmpty) {
++      for (var i = 0; i < _messages.length; i++) {
++        final other = _messages[i];
++        if (other['_localTranscriptPairId'] == projectionId) {
++          _messages[i] = Map<String, dynamic>.from(other)
++            ..remove('_localTranscriptPairId');
++        }
++      }
++    }
++    if (!_dismissedAssistantErrorsLoaded) _loadDismissedAssistantErrors();
++    _dismissedAssistantErrorKeys.add(_assistantErrorDismissalKey(row));
++    while (_dismissedAssistantErrorKeys.length > 100) {
++      _dismissedAssistantErrorKeys.remove(_dismissedAssistantErrorKeys.first);
++    }
++    _persistDismissedAssistantErrors();
++    if (state == ChatPipelineState.failed && currentFailedTurnToken == null) {
++      state = ChatPipelineState.idle;
++    }
++    _emit(ActiveChatEvent.messagesHydrated);
++    return true;
++  }
++
+   @visibleForTesting
+   set internalMessagesForTesting(List<Map<String, dynamic>> value) {
+     _messages = value.toList(growable: true);
+@@ -11008,6 +11153,8 @@ class ActiveChat with WidgetsBindingObserver {
+     Future<void> Function()? onForegroundKeepAlive,
+     ValueChanged<int?>? onObservedFirstTokenLatency,
+     ValueChanged<ActiveChatEvent>? onEvent,
++    void Function(String key)? onAccountAgentNoticeClear,
++    SharedPreferences? prefs,
+     int Function()? monotonicMicros,
+     int? initialObservedFirstTokenLatencyMs,
+     ApiClient? api,
+@@ -11072,6 +11219,8 @@ class ActiveChat with WidgetsBindingObserver {
+        _onForegroundKeepAlive = onForegroundKeepAlive,
+        _onObservedFirstTokenLatency = onObservedFirstTokenLatency,
+        _onEvent = onEvent,
++       _onAccountAgentNoticeClear = onAccountAgentNoticeClear,
++       _prefs = prefs,
+        _cancelledTurnTombstones = List<CancelledTurnTombstone>.of(
+          initialCancelledTurnTombstones,
+        ),
+@@ -11136,6 +11285,7 @@ class ActiveChat with WidgetsBindingObserver {
+       storedId: initialStoredSessionId ?? sessionId,
+     );
+     if (sessionProfile != null) _bindSessionProfile(sessionProfile);
++    _loadDismissedAssistantErrors();
+     bindKnownStoredSession(initialStoredSessionId);
+     unawaited(_restoreCompressionFromRecord());
+     _reactionsWereEnabled = MessageReactionPrefs.shared.enabled;
+@@ -22162,6 +22312,7 @@ class ActiveChat with WidgetsBindingObserver {
+       if (requested.key == DesktopSessionConfigKey.model &&
+           !result.confirmRequired) {
+         _modelCatalogCache.invalidate(connection.id, sessionProfile);
++        _clearCompactionAuthFailureOnRecovery();
+       }
+     } catch (error) {
+       if (_disposed || _sessionConfigScope != scope) {
+@@ -28022,16 +28173,27 @@ class ActiveChat with WidgetsBindingObserver {
+               ? line
+               : '${line.substring(0, 239).trimRight()}…';
+           _terminalWarning = shown;
+-          final key = payload['key'] ?? payload['id'];
++          final rawKey = payload['key'] ?? payload['id'];
++          final key = rawKey is String ? rawKey.trim() : '';
+           final level = payload['level'];
+           final ttl = payload['ttl_ms'];
+           _agentNotice = (
+             text: shown,
+-            key: key is String && key.trim().isNotEmpty ? key.trim() : null,
++            key: key.isNotEmpty ? key : null,
+             level: level is String ? level : 'info',
+             sticky: payload['kind'] != 'ttl',
+             ttl: ttl is int && ttl > 0 ? Duration(milliseconds: ttl) : null,
+           );
++          if (key.isNotEmpty) {
++            // A keyed notice may stand for several sessions of a backend:
++            // a later scoped clear releases claims before dismissing
++            // (Desktop `store/agent-notices.ts`).
++            AgentNoticeCenter.instance.claim(
++              key,
++              backend: _agentNoticeBackend,
++              owner: _agentNoticeOwner,
++            );
++          }
+           _emit(ActiveChatEvent.warning);
+         }
+       }
+@@ -28040,11 +28202,30 @@ class ActiveChat with WidgetsBindingObserver {
+     if (event.type == 'notification.clear') {
+       // Desktop `clearAgentNotice` (`store/agent-notices.ts`): the clear
+       // names the key of the notice it retires (credits restored retires
+-      // the depleted one).
++      // the depleted one). `scope` says who stopped needing it: `session`
++      // (this chat only) or `account` (the whole backend/profile recovers).
++      // Absent = an older gateway whose clear withdraws it outright.
+       final rawKey = payload['key'];
+       final key = rawKey is String ? rawKey.trim() : '';
+       if (key.isNotEmpty) {
+-        _clearedAgentNoticeKeys.add(key);
++        final rawScope = payload['scope'];
++        final scope = rawScope is String ? rawScope.trim() : '';
++        if (scope == 'account') {
++          AgentNoticeCenter.instance.releaseBackend(
++            key,
++            backend: _agentNoticeBackend,
++          );
++          _onAccountAgentNoticeClear?.call(key);
++        } else if (scope == 'session') {
++          AgentNoticeCenter.instance.release(
++            key,
++            backend: _agentNoticeBackend,
++            owner: _agentNoticeOwner,
++          );
++        } else {
++          AgentNoticeCenter.instance.withdraw(key);
++        }
++        _noteClearedAgentNoticeKey(key);
+         final pending = _agentNotice;
+         if (pending != null && pending.key == key) {
+           if (_terminalWarning == pending.text) _terminalWarning = null;
+@@ -28928,6 +29109,7 @@ class ActiveChat with WidgetsBindingObserver {
+       _settleLiveCompressionFromStatus();
+       _clearDesktopCompactingIndicator();
+       _clearCompactionHydrationSuppression();
++      _clearCompactionAuthFailureOnRecovery();
+       _emit(ActiveChatEvent.sessionInfo);
+       return;
+     }
+@@ -29078,6 +29260,15 @@ class ActiveChat with WidgetsBindingObserver {
+     _emit(ActiveChatEvent.warning);
+   }
+ 
++  /// A compaction succeeded or the model changed: the credential banner an
++  /// earlier failed compaction raised is stale, so it goes (the report's
++  /// finding: it only cleared on the banner's own re-login / manual close).
++  void _clearCompactionAuthFailureOnRecovery() {
++    if (_compactionAuthFailure == null) return;
++    _compactionAuthFailure = null;
++    _emit(ActiveChatEvent.warning);
++  }
++
+   void _noteCompactionAuthWarning(Object? raw) {
+     if (raw is! String) return;
+     final lower = raw.toLowerCase();
+@@ -38078,6 +38269,23 @@ class ActiveChatService {
+ 
+   /// ss1215: a provisional status rests on the roster; when the roster stops
+   /// proving the session busy, the provisional value goes at once.
++  /// Applies an account-scoped `notification.clear` to every chat of the
++  /// same backend (connection + profile): the account recovered, so any
++  /// pending notice for [key] in a sibling chat goes too.
++  void _clearAgentNoticeAcrossBackend({
++    required String connectionId,
++    required String profile,
++    required String key,
++    required ActiveChat except,
++  }) {
++    for (final chat in _chats.values.toList(growable: false)) {
++      if (identical(chat, except)) continue;
++      if (chat.connection.id != connectionId) continue;
++      if (chat.sessionProfile != profile) continue;
++      chat.applyAccountAgentNoticeClear(key);
++    }
++  }
++
+   void _onGlobalActivityChanged() {
+     if (_disposed) return;
+     for (final entry in _chats.entries.toList()) {
+@@ -39534,6 +39742,7 @@ class ActiveChatService {
+       notificationSurface: notificationSurface,
+       notificationRoomId: notificationRoomId,
+       sessionProfile: owner,
++      prefs: _prefs,
+       initialStoredSessionId: initialStoredSessionId,
+       localConversationLifecycle: localConversationLifecycle,
+       notifications: notifications,
+@@ -39595,6 +39804,14 @@ class ActiveChatService {
+           _onChatUnused(key);
+         }
+       },
++      onAccountAgentNoticeClear: (key) {
++        _clearAgentNoticeAcrossBackend(
++          connectionId: connection.id,
++          profile: owner,
++          key: key,
++          except: chat,
++        );
++      },
+       initialSteerProjections:
+           _steerProjectionCache[_projectionKey(
+             connection.id,
+diff --git a/lib/core/services/agent_notice_center.dart b/lib/core/services/agent_notice_center.dart
+new file mode 100644
+index 0000000..58e885b
+--- /dev/null
++++ b/lib/core/services/agent_notice_center.dart
+@@ -0,0 +1,93 @@
++import 'package:flutter/foundation.dart';
++
++import '../widgets/hermes_notice.dart';
++
++/// App-wide home for the agent notices (`notification.show`) currently shown
++/// through the root Overlay as `agent-notice:<key>`.
++///
++/// The notice itself is drawn on the root Overlay, which outlives any
++/// `ChatScreen`: keeping the [HermesNoticeHandle] in a screen's State lost it
++/// when the screen went away, and a later `notification.clear` called
++/// `remove(key)?.dismiss()` on an empty map — the toast stayed forever.
++///
++/// Handles live here instead, keyed by the notice key, so a clear from any
++/// chat (or an account-scoped one) retires the notice whether or not a screen
++/// is mounted. Claims follow Desktop's `store/agent-notices.ts`: one keyed
++/// notice can stand for several sessions of a backend, and a scoped clear
++/// only withdraws the claims it names; the notice is dismissed once no claim
++/// remains.
++class AgentNoticeCenter {
++  AgentNoticeCenter._();
++
++  static final AgentNoticeCenter instance = AgentNoticeCenter._();
++
++  final Map<String, HermesNoticeHandle> _handles = <String, HermesNoticeHandle>{};
++
++  /// `notice key` → owner tokens (`backend \u0000 session`) that raised it.
++  final Map<String, Set<String>> _owners = <String, Set<String>>{};
++
++  static const String _sep = '\u0000';
++
++  /// The backend token of an owner: connection + profile.
++  static String _backendOf(String owner) {
++    final at = owner.lastIndexOf(_sep);
++    return at < 0 ? owner : owner.substring(0, at);
++  }
++
++  /// Records that a session of [backend] raised the keyed notice [key].
++  void claim(String key, {required String backend, required String owner}) {
++    (_owners[key] ??= <String>{}).add('$backend$_sep$owner');
++  }
++
++  /// Remembers the handle showing [key] so a later clear can retire it.
++  void register(String key, HermesNoticeHandle? handle) {
++    if (handle == null) return;
++    _handles[key] = handle;
++  }
++
++  /// Drops the claim this session holds on [key]; dismisses the notice when
++  /// it was the last one (or the key had no recorded claim).
++  void release(String key, {required String backend, required String owner}) {
++    final owners = _owners[key];
++    if (owners == null) {
++      withdraw(key);
++      return;
++    }
++    owners.remove('$backend$_sep$owner');
++    if (owners.isEmpty) withdraw(key);
++  }
++
++  /// Drops every claim [backend] holds on [key] (`scope: account`): the
++  /// account recovered for all its sessions.
++  void releaseBackend(String key, {required String backend}) {
++    final owners = _owners[key];
++    if (owners == null) {
++      withdraw(key);
++      return;
++    }
++    owners.removeWhere((owner) => _backendOf(owner) == backend);
++    if (owners.isEmpty) withdraw(key);
++  }
++
++  /// Withdraws the notice outright (an unscoped clear from an older gateway,
++  /// or a local dismissal).
++  void withdraw(String key) {
++    _owners.remove(key);
++    _handles.remove(key)?.dismiss();
++  }
++
++  /// Retires the notice shown for [key], if there is one.
++  void dismiss(String key) => withdraw(key);
++
++  @visibleForTesting
++  bool showingForTesting(String key) => _handles.containsKey(key);
++
++  @visibleForTesting
++  int ownerCountForTesting(String key) => _owners[key]?.length ?? 0;
++
++  @visibleForTesting
++  void clearForTesting() {
++    _handles.clear();
++    _owners.clear();
++  }
++}
+diff --git a/test/agent_notice_center_test.dart b/test/agent_notice_center_test.dart
+new file mode 100644
+index 0000000..159d448
+--- /dev/null
++++ b/test/agent_notice_center_test.dart
+@@ -0,0 +1,44 @@
++import 'package:flutter_test/flutter_test.dart';
++import 'package:hermes_android/core/services/agent_notice_center.dart';
++
++void main() {
++  final center = AgentNoticeCenter.instance;
++  setUp(center.clearForTesting);
++
++  const backend = 'conn\u0001default';
++
++  test('a session-scoped clear only drops that session claim', () {
++    center.claim('credits.depleted', backend: backend, owner: 'session-a');
++    center.claim('credits.depleted', backend: backend, owner: 'session-b');
++
++    center.release('credits.depleted', backend: backend, owner: 'session-a');
++    expect(center.ownerCountForTesting('credits.depleted'), 1);
++
++    center.release('credits.depleted', backend: backend, owner: 'session-b');
++    expect(center.ownerCountForTesting('credits.depleted'), 0);
++  });
++
++  test('an account-scoped clear drops only that backend claims', () {
++    center.claim('credits.depleted', backend: backend, owner: 'session-a');
++    center.claim('credits.depleted', backend: backend, owner: 'session-b');
++    center.claim(
++      'credits.depleted',
++      backend: 'other\u0001default',
++      owner: 'session-a',
++    );
++
++    center.releaseBackend('credits.depleted', backend: backend);
++    expect(center.ownerCountForTesting('credits.depleted'), 1);
++    expect(
++      center.showingForTesting('credits.depleted'),
++      isFalse,
++      reason: 'no handle was registered; the center must not throw',
++    );
++  });
++
++  test('withdraw forgets every claim of the key', () {
++    center.claim('k', backend: backend, owner: 's');
++    center.withdraw('k');
++    expect(center.ownerCountForTesting('k'), 0);
++  });
++}

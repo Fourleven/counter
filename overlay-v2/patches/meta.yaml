@@ -93,3 +93,13 @@
   upstream: 上游没有这些；Android 的 live update 在鸿蒙不生效。
   drop_when: 上游提供同类能力时替换。
   conflict_risk: lock_screen、secure_input、notification_service、connection_keepalive、about_screen、security_info_screen、platform/ohos PortHomeWidgetPlugin.ets
+
+- id: batch23-notice-scope-error-dismiss
+  file: 0020-batch23-notice-scope-error-dismiss.patch
+  why: >-
+    修「关不掉的卡」：agent notice 的句柄移到全局（屏幕销毁不再丢句柄）；notification.clear 认 scope
+    （session/account，account 清同 backend 所有会话）；聊天屏挂载时补收待显示的提示、clear key 有上限；
+    assistant_error 错误卡加「移除」（本地记 dismissed 身份，投影过滤）；压缩鉴权横幅在压缩成功/换模型后清。
+  upstream: 上游 `_agentNoticeHandles` 挂在 ChatScreen State、clear 忽略 scope、assistant_error 无移除入口、compactionAuthFailure 只靠手动关。
+  drop_when: 上游补齐 scope/句柄生命周期与错误卡移除时替换。
+  conflict_risk: active_chat_service.dart、chat_screen.dart、新增 agent_notice_center.dart
