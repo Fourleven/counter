@@ -1,3 +1,27 @@
+diff --git a/lib/l10n/app_zh.arb b/lib/l10n/app_zh.arb
+--- a/lib/l10n/app_zh.arb
++++ b/lib/l10n/app_zh.arb
+@@ -89,7 +89,7 @@
+   "nacWayRecommended": "推荐",
+   "nacWayWhichLink": "我不知道该选哪个",
+   "nacWayWhichTitle": "哪一个适合我？",
+-  "nacWayWhichBody": "Nous Portal 账户：Hermes 由 Nous 托管，你用 Nous 账户登录。\n手动 Dashboard：使用 https 或本地地址，或通过 SSH 隧道连接，然后使用密码、身份提供商或 Nous 登录。\n扫描或查找：服务器与你在同一网络或 Tailscale 中，且安装码就在手边。",
++  "nacWayWhichBody": "Nous Portal 账户：Hermes 由 Nous 托管，你用 Nous 账户登录。\n手动 Dashboard：使用 https 或本地地址，或通过 SSH 隧道连接，然后使用密码、身份提供商或 Nous 登录。\n扫描或查找：服务器与你在同一网络或 Tailscale 中，且安装码就在手边。\n扫码配对：在运行 Hermes 的电脑上执行 Counter 的配对命令，用 Counter 扫它给出的二维码。\n链接配对：同一条命令给出的 hermes://pair… 链接，复制后在扫码页点「粘贴」。",
+   "nacWayNousPageBody": "登录 Nous Portal，复制你的代理地址后回到这里，应用会自动使用。",
+   "nacWayNousAddressHint": "name.agents.nousresearch.com",
+   "nacWayNousHostOk": "Nous Cloud 服务器",
+diff --git a/lib/l10n/app_en.arb b/lib/l10n/app_en.arb
+--- a/lib/l10n/app_en.arb
++++ b/lib/l10n/app_en.arb
+@@ -110,7 +110,7 @@
+   "nacWayRecommended": "Recommended",
+   "nacWayWhichLink": "I don't know which to choose",
+   "nacWayWhichTitle": "Which one is mine?",
+-  "nacWayWhichBody": "Nous Portal account: Nous hosts your Hermes and you sign in with your Nous account.\nManual dashboard: use an https or local address, or an SSH tunnel, then sign in with a password, your identity provider or Nous.\nScan or find: the server is on your network or on Tailscale and you have the setup code at hand.",
++  "nacWayWhichBody": "Nous Portal account: Nous hosts your Hermes and you sign in with your Nous account.\nManual dashboard: use an https or local address, or an SSH tunnel, then sign in with a password, your identity provider or Nous.\nScan or find: the server is on your network or on Tailscale and you have the setup code at hand.\nScan to pair: run Counter's pairing command on the computer that runs Hermes and scan the QR code it prints.\nLink to pair: the same command prints a hermes://pair… link; copy it and tap “Paste” on the scan screen.",
+   "nacWayNousPageBody": "Sign in to Nous Portal, copy your agent's address and come back: the app uses it by itself.",
+   "nacWayNousAddressHint": "name.agents.nousresearch.com",
+   "nacWayNousHostOk": "Nous Cloud server",
 diff --git a/lib/l10n/app_de.arb b/lib/l10n/app_de.arb
 --- a/lib/l10n/app_de.arb
 +++ b/lib/l10n/app_de.arb
@@ -6,43 +30,10 @@ diff --git a/lib/l10n/app_de.arb b/lib/l10n/app_de.arb
    "nacWayWhichLink": "Ich weiß nicht, was ich wählen soll",
    "nacWayWhichTitle": "Welcher Weg ist meiner?",
 -  "nacWayWhichBody": "Nous-Portal-Konto: Nous hostet deinen Hermes und du meldest dich mit deinem Nous-Konto an.\nManuelles Dashboard: nutze eine https- oder lokale Adresse oder einen SSH-Tunnel und melde dich mit Passwort, deinem Identitätsanbieter oder Nous an.\nScannen oder finden: der Server ist in deinem Netzwerk oder in Tailscale und du hast den Einrichtungscode zur Hand.",
-+  "nacWayWhichBody": "App-Netzwerk: kein System-VPN nötig – Counter erreicht deinen Hermes über die eingebaute Leitung.\nPer QR scannen: führe den Kopplungsbefehl von Counter auf dem Computer mit Hermes aus und scanne den gedruckten QR-Code.\nPer Link koppeln: derselbe Befehl druckt einen hermes://pair…-Link; kopiere ihn und tippe im Scan-Bildschirm auf „Einfügen“.\nManuelles Dashboard: kennst du eine Hermes-Dashboard-Adresse (https, LAN oder SSH-Tunnel), trage sie ein und melde dich mit dem Passwort an.\nNous-Portal-Konto: nur für Hermes, das von Nous gehostet wird.",
++  "nacWayWhichBody": "Nous-Portal-Konto: Nous hostet deinen Hermes und du meldest dich mit deinem Nous-Konto an.\nManuelles Dashboard: nutze eine https- oder lokale Adresse oder einen SSH-Tunnel und melde dich mit Passwort, deinem Identitätsanbieter oder Nous an.\nScannen oder finden: der Server ist in deinem Netzwerk oder in Tailscale und du hast den Einrichtungscode zur Hand.\nPer QR scannen: führe den Kopplungsbefehl von Counter auf dem Computer mit Hermes aus und scanne den gedruckten QR-Code.\nPer Link koppeln: derselbe Befehl druckt einen hermes://pair…-Link; kopiere ihn und tippe im Scan-Bildschirm auf „Einfügen“.",
    "nacWayNousPageBody": "Melde dich bei Nous Portal an, kopiere die Adresse deines Agenten und komm zurück: Die App übernimmt sie selbst.",
    "nacWayNousAddressHint": "name.agents.nousresearch.com",
    "nacWayNousHostOk": "Nous-Cloud-Server",
-diff --git a/lib/l10n/app_en.arb b/lib/l10n/app_en.arb
---- a/lib/l10n/app_en.arb
-+++ b/lib/l10n/app_en.arb
-@@ -102,15 +102,15 @@
-   "o2ChooseModel": "Choose a model",
-   "nacWayPickTitle": "How do you want to connect?",
-   "nacWayNousTitle": "Nous Portal account",
--  "nacWayNousBody": "Your Hermes runs in Nous Cloud: sign in with your Nous account in the browser.",
-+  "nacWayNousBody": "Only for Hermes hosted on Nous Cloud: sign in with your Nous account in the browser.",
-   "nacWayManualTitle": "Manual dashboard",
--  "nacWayManualBody": "Know your Dashboard address? Connect directly or through an SSH tunnel, then sign in with a password, your identity provider or Nous.",
--  "nacWayScanTitle": "Scan a code or find my server",
--  "nacWayScanBody": "Hermes is on your network or on Tailscale: scan the setup code, or type the machine’s name and the app checks that Hermes answers.",
-+  "nacWayManualBody": "Already have a reachable Hermes Dashboard address: enter it and sign in with the password; an SSH tunnel also works.",
-+  "nacWayScanTitle": "Scan or paste a pairing link",
-+  "nacWayScanBody": "Run Counter's pairing command on the computer that runs Hermes and scan the QR code it prints; or copy the hermes://pair… link from the same command and tap “Paste” on the scan screen.",
-   "nacWayRecommended": "Recommended",
-   "nacWayWhichLink": "I don't know which to choose",
-   "nacWayWhichTitle": "Which one is mine?",
--  "nacWayWhichBody": "Nous Portal account: Nous hosts your Hermes and you sign in with your Nous account.\nManual dashboard: use an https or local address, or an SSH tunnel, then sign in with a password, your identity provider or Nous.\nScan or find: the server is on your network or on Tailscale and you have the setup code at hand.",
-+  "nacWayWhichBody": "App network: no system VPN needed — Counter reaches your Hermes through its built-in private line.\nScan to pair: run Counter's pairing command on the computer that runs Hermes and scan the QR code it prints.\nLink to pair: the same command prints a hermes://pair… link; copy it and tap “Paste” on the scan screen.\nManual dashboard: if you already have a Hermes Dashboard address (https, LAN or SSH tunnel), enter it and sign in with the password.\nNous Portal account: only for Hermes hosted by Nous.",
-   "nacWayNousPageBody": "Sign in to Nous Portal, copy your agent's address and come back: the app uses it by itself.",
-   "nacWayNousAddressHint": "name.agents.nousresearch.com",
-   "nacWayNousHostOk": "Nous Cloud server",
-@@ -10781,7 +10781,7 @@
-   "galleryYesterday": "Yesterday",
-   "galleryTileLabel": "{name}, from {conversation}",
-   "onbFlowTitle": "Connect an agent",
--  "onbFlowBody": "Choose how Counter reaches your Hermes. Typing the Dashboard address is the most direct way.",
-+  "onbFlowBody": "Pick a way to connect Counter to your Hermes: “App network” is recommended, or use the QR code / link printed by the pairing command.",
-   "onbFlowServer": "Connect to my server",
-   "onbFlowPair": "Pair with a setup command",
-   "onbFlowQr": "Scan a QR code",
 diff --git a/lib/l10n/app_es.arb b/lib/l10n/app_es.arb
 --- a/lib/l10n/app_es.arb
 +++ b/lib/l10n/app_es.arb
@@ -51,7 +42,7 @@ diff --git a/lib/l10n/app_es.arb b/lib/l10n/app_es.arb
    "nacWayWhichLink": "No sé cuál elegir",
    "nacWayWhichTitle": "¿Cuál es la mía?",
 -  "nacWayWhichBody": "Cuenta de Nous Portal: Nous aloja tu Hermes y entras con tu cuenta de Nous.\nDashboard manual: tienes una dirección https o de tu red, o accedes por un túnel SSH; inicias sesión con contraseña, con tu proveedor de identidad o con Nous.\nEscanear o buscar: el servidor está en tu misma red o en Tailscale y tienes el código de la instalación a mano.",
-+  "nacWayWhichBody": "Red de la app: sin VPN del sistema; Counter llega a tu Hermes por su línea integrada.\nEscanear para emparejar: ejecuta el comando de emparejamiento de Counter en el ordenador con Hermes y escanea el código QR que imprime.\nEmparejar por enlace: el mismo comando imprime un enlace hermes://pair…; cópialo y pulsa «Pegar» en la pantalla de escaneo.\nDashboard manual: si ya tienes una dirección de Hermes Dashboard (https, LAN o túnel SSH), introdúcela e inicia sesión con la contraseña.\nCuenta de Nous Portal: solo para Hermes alojado por Nous.",
++  "nacWayWhichBody": "Cuenta de Nous Portal: Nous aloja tu Hermes y entras con tu cuenta de Nous.\nDashboard manual: tienes una dirección https o de tu red, o accedes por un túnel SSH; inicias sesión con contraseña, con tu proveedor de identidad o con Nous.\nEscanear o buscar: el servidor está en tu misma red o en Tailscale y tienes el código de la instalación a mano.\nEscanear para emparejar: ejecuta el comando de emparejamiento de Counter en el ordenador con Hermes y escanea el código QR que imprime.\nEmparejar por enlace: el mismo comando imprime un enlace hermes://pair…; cópialo y pulsa «Pegar» en la pantalla de escaneo.",
    "nacWayNousPageBody": "Inicia sesión en Nous Portal, copia la dirección de tu agente y vuelve aquí: la app la usa sola.",
    "nacWayNousAddressHint": "nombre.agents.nousresearch.com",
    "nacWayNousHostOk": "Servidor de Nous Cloud",
@@ -63,7 +54,7 @@ diff --git a/lib/l10n/app_fr.arb b/lib/l10n/app_fr.arb
    "nacWayWhichLink": "Je ne sais pas quoi choisir",
    "nacWayWhichTitle": "Laquelle est la mienne ?",
 -  "nacWayWhichBody": "Compte Nous Portal : Nous héberge ton Hermes et tu te connectes avec ton compte Nous.\nDashboard manuel : utilise une adresse https ou locale, ou un tunnel SSH, puis connecte-toi avec un mot de passe, ton fournisseur d’identité ou Nous.\nScanner ou trouver : le serveur est sur ton réseau ou sur Tailscale et tu as le code d’installation sous la main.",
-+  "nacWayWhichBody": "Réseau de l'app : pas de VPN système ; Counter atteint ton Hermes par sa ligne intégrée.\nScanner pour associer : lance la commande d'association de Counter sur l'ordinateur qui héberge Hermes et scanne le QR code imprimé.\nAssocier par lien : la même commande imprime un lien hermes://pair… ; copie-le et appuie sur « Coller » dans l'écran de scan.\nDashboard manuel : si tu as déjà une adresse Hermes Dashboard (https, LAN ou tunnel SSH), saisis-la et connecte-toi avec le mot de passe.\nCompte Nous Portal : uniquement pour un Hermes hébergé par Nous.",
++  "nacWayWhichBody": "Compte Nous Portal : Nous héberge ton Hermes et tu te connectes avec ton compte Nous.\nDashboard manuel : utilise une adresse https ou locale, ou un tunnel SSH, puis connecte-toi avec un mot de passe, ton fournisseur d’identité ou Nous.\nScanner ou trouver : le serveur est sur ton réseau ou sur Tailscale et tu as le code d’installation sous la main.\nScanner pour associer : lance la commande d'association de Counter sur l'ordinateur qui héberge Hermes et scanne le QR code imprimé.\nAssocier par lien : la même commande imprime un lien hermes://pair… ; copie-le et appuie sur « Coller » dans l'écran de scan.",
    "nacWayNousPageBody": "Connecte-toi à Nous Portal, copie l'adresse de ton agent et reviens ici : l'app l'utilise toute seule.",
    "nacWayNousAddressHint": "nom.agents.nousresearch.com",
    "nacWayNousHostOk": "Serveur Nous Cloud",
@@ -75,7 +66,7 @@ diff --git a/lib/l10n/app_it.arb b/lib/l10n/app_it.arb
    "nacWayWhichLink": "Non so quale scegliere",
    "nacWayWhichTitle": "Qual è la mia?",
 -  "nacWayWhichBody": "Account Nous Portal: Nous ospita il tuo Hermes e accedi con il tuo account Nous.\nDashboard manuale: usa un indirizzo https o locale, o un tunnel SSH, e accedi con password, il tuo provider di identità o Nous.\nScansiona o trova: il server è nella tua stessa rete o su Tailscale e hai a portata di mano il codice dell’installazione.",
-+  "nacWayWhichBody": "Rete dell'app: nessuna VPN di sistema; Counter raggiunge il tuo Hermes tramite la linea integrata.\nScansiona per abbinare: esegui il comando di abbinamento di Counter sul computer con Hermes e scansiona il codice QR stampato.\nAbbina tramite link: lo stesso comando stampa un link hermes://pair…; copialo e tocca «Incolla» nella schermata di scansione.\nDashboard manuale: se hai già un indirizzo Hermes Dashboard (https, LAN o tunnel SSH), inseriscilo e accedi con la password.\nAccount Nous Portal: solo per Hermes ospitato da Nous.",
++  "nacWayWhichBody": "Account Nous Portal: Nous ospita il tuo Hermes e accedi con il tuo account Nous.\nDashboard manuale: usa un indirizzo https o locale, o un tunnel SSH, e accedi con password, il tuo provider di identità o Nous.\nScansiona o trova: il server è nella tua stessa rete o su Tailscale e hai a portata di mano il codice dell’installazione.\nScansiona per abbinare: esegui il comando di abbinamento di Counter sul computer con Hermes e scansiona il codice QR stampato.\nAbbina tramite link: lo stesso comando stampa un link hermes://pair…; copialo e tocca «Incolla» nella schermata di scansione.",
    "nacWayNousPageBody": "Accedi a Nous Portal, copia l'indirizzo del tuo agente e torna qui: l'app lo usa da sola.",
    "nacWayNousAddressHint": "nome.agents.nousresearch.com",
    "nacWayNousHostOk": "Server Nous Cloud",
@@ -87,7 +78,7 @@ diff --git a/lib/l10n/app_ja.arb b/lib/l10n/app_ja.arb
    "nacWayWhichLink": "どれを選べばいいかわからない",
    "nacWayWhichTitle": "自分に合うのはどれ？",
 -  "nacWayWhichBody": "Nous Portal アカウント：Nous が Hermes をホストしていて、Nous アカウントでサインインする。\n手動 Dashboard：https またはローカルのアドレスか SSH トンネルで接続し、パスワード、ID プロバイダー、Nous のいずれかでログインします。\nスキャンまたは探す：サーバーが同じネットワークか Tailscale 上にあり、セットアップコードが手元にある。",
-+  "nacWayWhichBody": "アプリネットワーク：システム VPN なしで、Counter の内蔵ラインから Hermes に接続します。\nスキャンしてペアリング：Hermes が動くパソコンで Counter のペアリングコマンドを実行し、表示された QR コードをスキャンします。\nリンクでペアリング：同じコマンドが表示する hermes://pair… リンクをコピーし、スキャン画面で「貼り付け」をタップします。\n手動 Dashboard：Hermes Dashboard のアドレス（https、LAN、SSH トンネル）が分かっていれば、入力してパスワードでログインします。\nNous Portal アカウント：Nous がホストする Hermes 用です。",
++  "nacWayWhichBody": "Nous Portal アカウント：Nous が Hermes をホストしていて、Nous アカウントでサインインする。\n手動 Dashboard：https またはローカルのアドレスか SSH トンネルで接続し、パスワード、ID プロバイダー、Nous のいずれかでログインします。\nスキャンまたは探す：サーバーが同じネットワークか Tailscale 上にあり、セットアップコードが手元にある。\nスキャンしてペアリング：Hermes が動くパソコンで Counter のペアリングコマンドを実行し、表示された QR コードをスキャンします。\nリンクでペアリング：同じコマンドが表示する hermes://pair… リンクをコピーし、スキャン画面で「貼り付け」をタップします。",
    "nacWayNousPageBody": "Nous Portal にログインしてエージェントのアドレスをコピーし、ここに戻ってください。アプリが自動で使います。",
    "nacWayNousAddressHint": "name.agents.nousresearch.com",
    "nacWayNousHostOk": "Nous Cloud のサーバー",
@@ -99,7 +90,7 @@ diff --git a/lib/l10n/app_ko.arb b/lib/l10n/app_ko.arb
    "nacWayWhichLink": "무엇을 골라야 할지 모르겠어요",
    "nacWayWhichTitle": "나에게 맞는 방법은?",
 -  "nacWayWhichBody": "Nous Portal 계정: Nous가 Hermes를 호스팅하고 Nous 계정으로 로그인합니다.\n수동 Dashboard: https 또는 로컬 주소나 SSH 터널로 연결한 뒤 비밀번호, ID 공급자 또는 Nous로 로그인합니다.\n스캔 또는 찾기: 서버가 같은 네트워크나 Tailscale에 있고 설정 코드가 손에 있습니다.",
-+  "nacWayWhichBody": "앱 네트워크: 시스템 VPN 없이 Counter의 내장 회선으로 Hermes에 연결합니다.\n스캔으로 페어링: Hermes가 있는 컴퓨터에서 Counter 페어링 명령을 실행하고 출력된 QR 코드를 스캔합니다.\n링크로 페어링: 같은 명령이 출력하는 hermes://pair… 링크를 복사한 뒤 스캔 화면에서 “붙여넣기”를 누릅니다.\n수동 Dashboard: Hermes Dashboard 주소(https, LAN, SSH 터널)를 알고 있으면 입력하고 비밀번호로 로그인합니다.\nNous Portal 계정: Nous가 호스팅하는 Hermes 전용입니다.",
++  "nacWayWhichBody": "Nous Portal 계정: Nous가 Hermes를 호스팅하고 Nous 계정으로 로그인합니다.\n수동 Dashboard: https 또는 로컬 주소나 SSH 터널로 연결한 뒤 비밀번호, ID 공급자 또는 Nous로 로그인합니다.\n스캔 또는 찾기: 서버가 같은 네트워크나 Tailscale에 있고 설정 코드가 손에 있습니다.\n스캔으로 페어링: Hermes가 있는 컴퓨터에서 Counter 페어링 명령을 실행하고 출력된 QR 코드를 스캔합니다.\n링크로 페어링: 같은 명령이 출력하는 hermes://pair… 링크를 복사한 뒤 스캔 화면에서 “붙여넣기”를 누릅니다.",
    "nacWayNousPageBody": "Nous Portal에 로그인해 에이전트 주소를 복사한 뒤 돌아오세요. 앱이 알아서 사용합니다.",
    "nacWayNousAddressHint": "name.agents.nousresearch.com",
    "nacWayNousHostOk": "Nous Cloud 서버",
@@ -111,43 +102,10 @@ diff --git a/lib/l10n/app_pt.arb b/lib/l10n/app_pt.arb
    "nacWayWhichLink": "Não sei qual escolher",
    "nacWayWhichTitle": "Qual é a minha?",
 -  "nacWayWhichBody": "Conta do Nous Portal: a Nous hospeda seu Hermes e você entra com sua conta Nous.\nDashboard manual: usa um endereço https ou local, ou um túnel SSH, e inicia sessão com palavra-passe, o teu fornecedor de identidade ou Nous.\nEscanear ou encontrar: o servidor está na sua rede ou no Tailscale e você tem o código da instalação à mão.",
-+  "nacWayWhichBody": "Rede do app: sem VPN do sistema; o Counter chega ao seu Hermes pela linha integrada.\nEscaneie para emparelhar: execute o comando de emparelhamento do Counter no computador com Hermes e escaneie o QR code impresso.\nEmparelhar por link: o mesmo comando imprime um link hermes://pair…; copie-o e toque em «Colar» na tela de leitura.\nDashboard manual: se já tem um endereço do Hermes Dashboard (https, LAN ou túnel SSH), informe-o e entre com a senha.\nConta do Nous Portal: só para Hermes hospedado pela Nous.",
++  "nacWayWhichBody": "Conta do Nous Portal: a Nous hospeda seu Hermes e você entra com sua conta Nous.\nDashboard manual: usa um endereço https ou local, ou um túnel SSH, e inicia sessão com palavra-passe, o teu fornecedor de identidade ou Nous.\nEscanear ou encontrar: o servidor está na sua rede ou no Tailscale e você tem o código da instalação à mão.\nEscaneie para emparelhar: execute o comando de emparelhamento do Counter no computador com Hermes e escaneie o QR code impresso.\nEmparelhar por link: o mesmo comando imprime um link hermes://pair…; copie-o e toque em «Colar» na tela de leitura.",
    "nacWayNousPageBody": "Entre no Nous Portal, copie o endereço do seu agente e volte aqui: o app o usa sozinho.",
    "nacWayNousAddressHint": "nome.agents.nousresearch.com",
    "nacWayNousHostOk": "Servidor do Nous Cloud",
-diff --git a/lib/l10n/app_zh.arb b/lib/l10n/app_zh.arb
---- a/lib/l10n/app_zh.arb
-+++ b/lib/l10n/app_zh.arb
-@@ -81,15 +81,15 @@
-   "o2ChooseModel": "选择模型",
-   "nacWayPickTitle": "你想怎样连接？",
-   "nacWayNousTitle": "Nous Portal 账户",
--  "nacWayNousBody": "你的 Hermes 运行在 Nous Cloud：在浏览器中用 Nous 账户登录。",
-+  "nacWayNousBody": "只适用于 Hermes 运行在 Nous Cloud 的用户：在浏览器中用 Nous 账户登录。",
-   "nacWayManualTitle": "手动填写 Dashboard",
--  "nacWayManualBody": "知道 Dashboard 地址：直接连接或通过 SSH 隧道连接，然后使用密码、身份提供商或 Nous 登录。",
--  "nacWayScanTitle": "扫描二维码或查找我的服务器",
--  "nacWayScanBody": "Hermes 在你的网络或 Tailscale 中：扫描安装码，或输入设备名称，应用会检查 Hermes 是否响应。",
-+  "nacWayManualBody": "已经有一个能访问的 Hermes Dashboard 地址：填地址和密码登录；也可以走 SSH 隧道。",
-+  "nacWayScanTitle": "扫码或粘贴配对链接",
-+  "nacWayScanBody": "在运行 Hermes 的电脑上执行 Counter 的配对命令，扫描它给出的二维码；也可以复制同一命令打印的 hermes://pair… 链接，在扫码页点「粘贴」。",
-   "nacWayRecommended": "推荐",
-   "nacWayWhichLink": "我不知道该选哪个",
-   "nacWayWhichTitle": "哪一个适合我？",
--  "nacWayWhichBody": "Nous Portal 账户：Hermes 由 Nous 托管，你用 Nous 账户登录。\n手动 Dashboard：使用 https 或本地地址，或通过 SSH 隧道连接，然后使用密码、身份提供商或 Nous 登录。\n扫描或查找：服务器与你在同一网络或 Tailscale 中，且安装码就在手边。",
-+  "nacWayWhichBody": "应用入网：不用开系统 VPN，Counter 用内置专线直接连到你的 Hermes。\n扫码配对：在运行 Hermes 的电脑上执行 Counter 的配对命令，用 Counter 扫它给出的二维码。\n链接配对：同一条命令给出的 hermes://pair… 链接，复制后在扫码页点「粘贴」。\n手动 Dashboard：已知 Hermes Dashboard 地址（https、局域网或 SSH 隧道）时，填地址和密码登录。\nNous Portal 账户：只适用于 Hermes 由 Nous 托管的用户。",
-   "nacWayNousPageBody": "登录 Nous Portal，复制你的代理地址后回到这里，应用会自动使用。",
-   "nacWayNousAddressHint": "name.agents.nousresearch.com",
-   "nacWayNousHostOk": "Nous Cloud 服务器",
-@@ -7695,7 +7695,7 @@
-   "galleryYesterday": "昨天",
-   "galleryTileLabel": "{name}，来自{conversation}",
-   "onbFlowTitle": "连接智能体",
--  "onbFlowBody": "选择 Counter 连接 Hermes 的方式。直接输入 Dashboard 地址是最直接的方法。",
-+  "onbFlowBody": "选一种方式，把 Counter 连到你的 Hermes：推荐「应用入网」，也可以用配对命令生成的二维码或链接。",
-   "onbFlowServer": "连接到我的服务器",
-   "onbFlowPair": "用设置命令配对",
-   "onbFlowQr": "扫描二维码",
 diff --git a/lib/core/widgets/account_link_screen.dart b/lib/core/widgets/account_link_screen.dart
 --- a/lib/core/widgets/account_link_screen.dart
 +++ b/lib/core/widgets/account_link_screen.dart
