@@ -86,38 +86,6 @@ diff --git a/test/chat_content_entry_test.dart b/test/chat_content_entry_test.da
      tester,
    ) async {
      final longText = List.generate(
-diff --git a/lib/core/screens/instance_edit_screen.dart b/lib/core/screens/instance_edit_screen.dart
---- a/lib/core/screens/instance_edit_screen.dart
-+++ b/lib/core/screens/instance_edit_screen.dart
-@@ -1625,21 +1625,19 @@
-           design.HermesListGroup(
-             children: [
-               Padding(
--                padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
--                child: DropdownButton<ConnectionRouteMode>(
-+                padding: const EdgeInsets.all(design.HermesSpace.x3),
-+                child: design.HermesSelectField<ConnectionRouteMode>(
-                   key: const ValueKey('instance-route-mode'),
-                   value: _routeMode,
--                  isExpanded: true,
--                  items: [
-+                  decoration: const InputDecoration(),
-+                  options: [
-                     for (final mode in ConnectionRouteMode.values)
--                      DropdownMenuItem(
-+                      design.HermesOption(
-                         value: mode,
--                        child: Text(_routeModeLabel(s, mode)),
-+                        label: _routeModeLabel(s, mode),
-                       ),
-                   ],
--                  onChanged: (v) {
--                    if (v != null) setState(() => _routeMode = v);
--                  },
-+                  onChanged: (v) => setState(() => _routeMode = v),
-                 ),
-               ),
-             ],
 diff --git a/lib/core/screens/tsnet_probe_screen.dart b/lib/core/screens/tsnet_probe_screen.dart
 --- a/lib/core/screens/tsnet_probe_screen.dart
 +++ b/lib/core/screens/tsnet_probe_screen.dart
@@ -207,3 +175,64 @@ diff --git a/lib/core/screens/onboarding/manual_connect_page.dart b/lib/core/scr
      );
      if (picked == null || !mounted) return;
      setState(() {
+diff --git a/lib/core/screens/instance_edit_screen.dart b/lib/core/screens/instance_edit_screen.dart
+--- a/lib/core/screens/instance_edit_screen.dart
++++ b/lib/core/screens/instance_edit_screen.dart
+@@ -1494,6 +1494,20 @@
+     ConnectionRouteMode.directOnly => s.routeDirectOnly,
+   };
+ 
++  Future<void> _pickRouteMode() async {
++    final s = Strings.of(context);
++    final picked = await showHermesOptions<ConnectionRouteMode>(
++      context: context,
++      title: s.instanceRouteTitle,
++      selected: _routeMode,
++      options: [
++        for (final mode in ConnectionRouteMode.values)
++          HermesOption(value: mode, label: _routeModeLabel(s, mode)),
++      ],
++    );
++    if (picked != null && mounted) setState(() => _routeMode = picked);
++  }
++
+   Widget _question(String text) => Padding(
+     padding: const EdgeInsets.fromLTRB(4, 24, 4, 8),
+     child: Semantics(
+@@ -1621,29 +1635,18 @@
+           _question(s.nacWayEditorForm),
+         ],
+         if (widget.initial?.isEmbedded == true) ...[
+-          _question(s.instanceRouteTitle),
+           design.HermesListGroup(
+             children: [
+-              Padding(
+-                padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+-                child: DropdownButton<ConnectionRouteMode>(
+-                  key: const ValueKey('instance-route-mode'),
+-                  value: _routeMode,
+-                  isExpanded: true,
+-                  items: [
+-                    for (final mode in ConnectionRouteMode.values)
+-                      DropdownMenuItem(
+-                        value: mode,
+-                        child: Text(_routeModeLabel(s, mode)),
+-                      ),
+-                  ],
+-                  onChanged: (v) {
+-                    if (v != null) setState(() => _routeMode = v);
+-                  },
+-                ),
++              HermesSelectRow(
++                key: const ValueKey('instance-route-mode'),
++                icon: HIcons.alt_route,
++                title: s.instanceRouteTitle,
++                value: _routeModeLabel(s, _routeMode),
++                onTap: _pickRouteMode,
+               ),
+             ],
+           ),
++          const SizedBox(height: design.HermesSpace.x3),
+         ],
+         design.HermesListGroup(
+           children: [
