@@ -1,0 +1,547 @@
+diff --git a/lib/core/screens/chat_screen.dart b/lib/core/screens/chat_screen.dart
+--- a/lib/core/screens/chat_screen.dart
++++ b/lib/core/screens/chat_screen.dart
+@@ -13510,6 +13510,11 @@
+   /// A press of send that sends nothing says so: one coarse line in the log
+   /// (a code, never text, ids or paths) and, with [notice], one sentence that
+   /// tells what to do. Returns false, the answer of a send that did not go.
++  /// Last send refusal shown as a persistent line above the composer (the
++  /// composer already has the draft back; this keeps the reason on screen
++  /// after the snackbar goes away).
++  String? _sendRefusalText;
++
+   bool _sendRefused(
+     String reason, {
+     String? notice,
+@@ -13517,12 +13522,29 @@
+   }) {
+     debugPrint('[composer-send] refused ($reason)');
+     if (notice != null && mounted && !_disposed) {
++      if (_sendRefusalText != notice) {
++        setState(() => _sendRefusalText = notice);
++      }
+       HermesNotice.of(context)
+           .showSnackBar(SnackBar(content: Text(notice)), kind: kind);
+     }
+     return false;
+   }
+ 
++  void _retryRefusedSend() {
++    final lifecycle =
++        _foregroundConversationLifecycle ?? _localConversationLifecycle;
++    final generation = _foregroundActionGeneration;
++    final app = context.findAncestorStateOfType<HermesAppState>();
++    if (app == null) return;
++    final ticket = ActiveProfileScope.of(
++      app.connManager,
++      widget.connection.id,
++    ).capture();
++    setState(() => _sendRefusalText = null);
++    unawaited(_foregroundSend(lifecycle, generation, ticket));
++  }
++
+   /// The chat did not take the turn; the composer already has it back. A
+   /// turn that failed on the chat's own terms shows its error card in the
+   /// transcript. Every other refusal is told here: it is the one place where
+@@ -13606,6 +13628,9 @@
+     int generation,
+     ProfileReadTicket profileTicket,
+   ) {
++    if (mounted && _sendRefusalText != null) {
++      setState(() => _sendRefusalText = null);
++    }
+     final ignored = _foregroundSendIgnoredReason(
+       captured,
+       generation,
+@@ -19860,11 +19885,24 @@
+                                             _slashSuggestions,
+                                             _voiceTyping,
+                                           ]),
+-                                          builder: (context, _) =>
++                                          builder: (context, _) => Column(
++                                            mainAxisSize: MainAxisSize.min,
++                                            children: [
++                                              if (_sendRefusalText
++                                                  case final text?)
++                                                _SendRefusalLine(
++                                                  text: text,
++                                                  onRetry: _retryRefusedSend,
++                                                  onDismiss: () => setState(
++                                                    () => _sendRefusalText = null,
++                                                  ),
++                                                ),
+                                               _lockWhileEditing(
+                                                 _buildInputBar(),
+                                                 unless: voiceInComposer,
+                                               ),
++                                            ],
++                                          ),
+                                         ),
+                                       ),
+                                     ],
+@@ -28160,6 +28198,70 @@
+ 
+ /// One-line note left where a dismissed error card used to be: what failed
+ /// and how to continue. Not a button.
++/// Persistent line above the composer after a send was refused: the reason
++/// stays on screen once the snackbar is gone, with Retry (the draft is back in
++/// the composer) and a dismiss cross.
++class _SendRefusalLine extends StatelessWidget {
++  const _SendRefusalLine({
++    required this.text,
++    required this.onRetry,
++    required this.onDismiss,
++  });
++
++  final String text;
++  final VoidCallback onRetry;
++  final VoidCallback onDismiss;
++
++  @override
++  Widget build(BuildContext context) {
++    final colors = Theme.of(context).hermes;
++    final s = Strings.of(context);
++    return Padding(
++      padding: const EdgeInsets.only(
++        left: 18,
++        right: 10,
++        bottom: HermesSpace.x1,
++      ),
++      child: Row(
++        children: [
++          Icon(HIcons.error_outline_rounded, size: HermesSpace.x4, color: colors.error),
++          const SizedBox(width: HermesSpace.x1),
++          Expanded(
++            child: Text(
++              text,
++              style: TextStyle(
++                fontSize: HermesType.supportSize,
++                height: 1.3,
++                color: colors.textSecondary,
++              ),
++            ),
++          ),
++          TextButton(
++            onPressed: onRetry,
++            style: TextButton.styleFrom(
++              padding: const EdgeInsets.symmetric(horizontal: HermesSpace.x2),
++              minimumSize: const Size(0, HermesSpace.tap),
++              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
++              visualDensity: VisualDensity.compact,
++            ),
++            child: Text(s.chaRetry),
++          ),
++          IconButton(
++            onPressed: onDismiss,
++            visualDensity: VisualDensity.compact,
++            iconSize: HermesSpace.x4,
++            constraints: const BoxConstraints(
++              minWidth: HermesSpace.tap,
++              minHeight: HermesSpace.tap,
++            ),
++            icon: Icon(HIcons.close_rounded, color: colors.textTertiary),
++          ),
++        ],
++      ),
++    );
++  }
++}
++
+ class _TurnInterruptedNotice extends StatelessWidget {
+   const _TurnInterruptedNotice({
+     required this.title,
+diff --git a/lib/core/whats_new/whats_new_entries.dart b/lib/core/whats_new/whats_new_entries.dart
+--- a/lib/core/whats_new/whats_new_entries.dart
++++ b/lib/core/whats_new/whats_new_entries.dart
+@@ -78,7 +78,7 @@
+   creditNotificationPreview,
+   creditNavigationBar,
+   creditCronRoom,
+-  // 1.5.0 build 14057, notas propias de Counter.
++  // 1.5.0 build 14058, notas propias de Counter.
+   appNetworkTitle,
+   appNetwork,
+   firstRunOrderTitle,
+@@ -88,6 +88,8 @@
+   fixTerminalCrash,
+   fixRoutePicker,
+   fixExternalLinks,
++  // 1.5.0 build 14058: aviso tras quitar la tarjeta de error + limpieza de steer.
++  fixNoticeAndSteer,
+ }
+ 
+ /// Una novedad: título corto en negrita y, debajo, una frase que dice para
+@@ -146,7 +148,7 @@
+   /// versionName base, sin build ni sufijo de QA (`1.5.0`).
+   final String version;
+ 
+-  /// versionCode de Counter que publica estas notas (`14057`).
++  /// versionCode de Counter que publica estas notas (`14058`).
+   final int build;
+ 
+   final List<WhatsNewHighlight> highlights;
+@@ -165,7 +167,7 @@
+ const whatsNewReleases = <WhatsNewRelease>[
+   WhatsNewRelease(
+     version: '1.5.0',
+-    build: 14057,
++    build: 14058,
+     highlights: [
+       WhatsNewHighlight(
+         WhatsNewTopic.chat,
+@@ -187,6 +189,7 @@
+       WhatsNewText.fixTerminalCrash,
+       WhatsNewText.fixRoutePicker,
+       WhatsNewText.fixExternalLinks,
++      WhatsNewText.fixNoticeAndSteer,
+     ],
+     credits: [],
+   ),
+diff --git a/lib/core/whats_new/whats_new_sheet.dart b/lib/core/whats_new/whats_new_sheet.dart
+--- a/lib/core/whats_new/whats_new_sheet.dart
++++ b/lib/core/whats_new/whats_new_sheet.dart
+@@ -423,4 +423,5 @@
+   WhatsNewText.fixTerminalCrash => s.whatsNewFixTerminalCrash,
+   WhatsNewText.fixRoutePicker => s.whatsNewFixRoutePicker,
+   WhatsNewText.fixExternalLinks => s.whatsNewFixExternalLinks,
++  WhatsNewText.fixNoticeAndSteer => s.whatsNewFixNoticeAndSteer,
+ };
+diff --git a/lib/l10n/app_zh.arb b/lib/l10n/app_zh.arb
+--- a/lib/l10n/app_zh.arb
++++ b/lib/l10n/app_zh.arb
+@@ -11504,7 +11504,7 @@
+   "whatsNewFirstRunOrderTitle": "首登首页重排",
+   "whatsNewFirstRunOrder": "推荐的应用入网排第一；扫码或粘贴配对链接、手动填写 Dashboard 随后，Nous Portal 挪到最后。",
+   "whatsNewReadableMessagesTitle": "消息更好读",
+-  "whatsNewReadableMessages": "超过十行的消息先收起，点一下就展开；人设、技能钩子内容收成小标签，不占对话正文。",
++  "whatsNewReadableMessages": "人设、技能、记忆、插件注入收成可展开小标签；对话压缩改为分隔线；长消息十行折叠，点开看全文。",
+   "whatsNewFixTerminalCrash": "打开终端不再因读取字体大小而崩溃。",
+   "whatsNewFixRoutePicker": "「路由方式」等选择器改用统一浮层，样式和设置页一致。",
+   "whatsNewFixExternalLinks": "打开 Nous Portal 等外部链接改用系统浏览器，不再白屏。",
+@@ -11524,6 +11524,7 @@
+   "te1216HintSessionBusy": "另一个回合还在跑，你的消息没排进去。等它结束后重试。",
+   "te1216TitleCronReadOnly": "此聊天属于定时任务",
+   "te1216HintCronReadOnly": "这里只运行该任务。新建聊天后再发送。",
++  "whatsNewFixNoticeAndSteer": "错误卡移除后保留一行提示与处理按钮；插话气泡不再显示运行时的包封文字。",
+   "whatsNewTitle": "此版本的新功能",
+   "whatsNewHeading": "Counter {version} 新功能",
+   "whatsNewIntro": "Counter 1.5.0 的首个公开版本，基于 Hermes Console 1.5.0。",
+diff --git a/lib/l10n/app_en.arb b/lib/l10n/app_en.arb
+--- a/lib/l10n/app_en.arb
++++ b/lib/l10n/app_en.arb
+@@ -15019,7 +15019,7 @@
+   "whatsNewFirstRunOrderTitle": "First-run reordered",
+   "whatsNewFirstRunOrder": "App network is recommended and comes first; QR or pairing link, then Dashboard, with Nous Portal last.",
+   "whatsNewReadableMessagesTitle": "Easier-to-read messages",
+-  "whatsNewReadableMessages": "Messages longer than ten lines fold and expand with a tap; persona and skill hook blocks become small tags.",
++  "whatsNewReadableMessages": "Persona, skill, memory and plugin injections fold into expandable chips; compaction becomes a divider; long prompts fold at ten lines.",
+   "whatsNewFixTerminalCrash": "Opening the terminal no longer crashes when reading the font size.",
+   "whatsNewFixRoutePicker": "The “Route mode” picker now uses the same overlay as the rest of Settings.",
+   "whatsNewFixExternalLinks": "Nous Portal and other external links now open in the system browser instead of a blank page.",
+@@ -15039,6 +15039,7 @@
+   "te1216HintSessionBusy": "Another turn is still running and your message could not queue. Retry when it ends.",
+   "te1216TitleCronReadOnly": "This chat belongs to a scheduled job",
+   "te1216HintCronReadOnly": "It only runs that job. Start a new chat to send.",
++  "whatsNewFixNoticeAndSteer": "Removing an error card leaves a one-line notice with actions; steer bubbles no longer show runtime envelope text.",
+   "whatsNewTitle": "What's new in this version",
+   "whatsNewHeading": "What's new in Counter {version}",
+   "whatsNewIntro": "The first public release of Counter 1.5.0, based on Hermes Console 1.5.0.",
+diff --git a/lib/l10n/app_es.arb b/lib/l10n/app_es.arb
+--- a/lib/l10n/app_es.arb
++++ b/lib/l10n/app_es.arb
+@@ -20560,7 +20560,7 @@
+   "whatsNewFirstRunOrderTitle": "Inicio renovado",
+   "whatsNewFirstRunOrder": "La red de la app queda primera y recomendada; escaneo o enlace de emparejamiento, luego Dashboard, y Nous Portal al final.",
+   "whatsNewReadableMessagesTitle": "Mensajes más fáciles de leer",
+-  "whatsNewReadableMessages": "Los mensajes largos se pliegan a diez líneas y se abren con un toque; los bloques de persona y habilidades pasan a etiquetas.",
++  "whatsNewReadableMessages": "Las inyecciones de persona, skills, memoria y plugins se pliegan en chips expandibles; la compactación es un divisor; los mensajes largos se pliegan a diez líneas.",
+   "whatsNewFixTerminalCrash": "Abrir la terminal ya no falla al leer el tamaño de letra.",
+   "whatsNewFixRoutePicker": "El selector de «Modo de ruta» usa el mismo panel que el resto de Ajustes.",
+   "whatsNewFixExternalLinks": "Los enlaces a Nous Portal y otros ya abren en el navegador del sistema, sin pantalla en blanco.",
+@@ -20590,6 +20590,7 @@
+   "te1216HintSessionBusy": "Otro turno sigue en marcha y tu mensaje no pudo entrar en la cola. Reintenta cuando termine.",
+   "te1216TitleCronReadOnly": "Este chat pertenece a una tarea programada",
+   "te1216HintCronReadOnly": "Solo ejecuta esa tarea. Abre un chat nuevo para enviar.",
++  "whatsNewFixNoticeAndSteer": "Al quitar una tarjeta de error queda un aviso con acciones; las burbujas de steer ya no muestran el sobre del runtime.",
+   "whatsNewTitle": "Novedades de esta versión",
+   "@whatsNewTitle": {
+     "description": "Novedades: título de la ventana y de su fila en Acerca de."
+diff --git a/lib/l10n/app_de.arb b/lib/l10n/app_de.arb
+--- a/lib/l10n/app_de.arb
++++ b/lib/l10n/app_de.arb
+@@ -11504,7 +11504,7 @@
+   "whatsNewFirstRunOrderTitle": "Startseite neu geordnet",
+   "whatsNewFirstRunOrder": "App-Netzwerk steht empfohlen vorn; QR oder Kopplungslink, dann Dashboard, Nous Portal zuletzt.",
+   "whatsNewReadableMessagesTitle": "Leichter lesbare Nachrichten",
+-  "whatsNewReadableMessages": "Lange Nachrichten werden auf zehn Zeilen gefaltet und per Tipp geöffnet; Persona- und Skill-Hooks werden kompakte Tags.",
++  "whatsNewReadableMessages": "Persona-, Skill-, Speicher- und Plugin-Injektionen werden zu aufklappbaren Chips; Komprimierung zur Trennlinie; lange Nachrichten falten nach zehn Zeilen.",
+   "whatsNewFixTerminalCrash": "Das Terminal öffnet nicht mehr mit einem Absturz beim Lesen der Schriftgröße.",
+   "whatsNewFixRoutePicker": "Die Auswahl „Routenmodus“ nutzt jetzt dasselbe Overlay wie die übrigen Einstellungen.",
+   "whatsNewFixExternalLinks": "Nous Portal und andere externe Links öffnen im Systembrowser statt auf einer weißen Seite.",
+@@ -11524,6 +11524,7 @@
+   "te1216HintSessionBusy": "Ein anderer Zug läuft noch und deine Nachricht konnte nicht in die Warteschlange. Versuche es danach erneut.",
+   "te1216TitleCronReadOnly": "Dieser Chat gehört zu einem geplanten Job",
+   "te1216HintCronReadOnly": "Er führt nur diesen Job aus. Starte einen neuen Chat zum Senden.",
++  "whatsNewFixNoticeAndSteer": "Nach dem Entfernen einer Fehlerkarte bleibt ein Hinweis mit Aktionen; Steer-Blasen zeigen keinen Runtime-Umschlag mehr.",
+   "whatsNewTitle": "Neu in dieser Version",
+   "whatsNewHeading": "Neu in Counter {version}",
+   "whatsNewIntro": "Die erste öffentliche Version von Counter 1.5.0, basierend auf Hermes Console 1.5.0.",
+diff --git a/lib/l10n/app_fr.arb b/lib/l10n/app_fr.arb
+--- a/lib/l10n/app_fr.arb
++++ b/lib/l10n/app_fr.arb
+@@ -11504,7 +11504,7 @@
+   "whatsNewFirstRunOrderTitle": "Accueil réorganisé",
+   "whatsNewFirstRunOrder": "Le réseau de l’app arrive en tête et recommandé ; scan ou lien d’appairage, puis Dashboard, Nous Portal en dernier.",
+   "whatsNewReadableMessagesTitle": "Messages plus lisibles",
+-  "whatsNewReadableMessages": "Les messages longs se replient à dix lignes et s’ouvrent d’un tap ; les blocs persona et compétences deviennent des étiquettes.",
++  "whatsNewReadableMessages": "Les injections de persona, compétences, mémoire et plugins deviennent des puces dépliables ; la compaction devient un séparateur ; les longs messages se replient à dix lignes.",
+   "whatsNewFixTerminalCrash": "Ouvrir le terminal ne plante plus à la lecture de la taille de police.",
+   "whatsNewFixRoutePicker": "Le sélecteur « Mode de route » utilise le même panneau que le reste des Réglages.",
+   "whatsNewFixExternalLinks": "Les liens Nous Portal et les autres liens externes s’ouvrent dans le navigateur système, sans page blanche.",
+@@ -11524,6 +11524,7 @@
+   "te1216HintSessionBusy": "Un autre tour est en cours et ton message n’a pas pu être mis en file. Réessaie une fois terminé.",
+   "te1216TitleCronReadOnly": "Ce chat appartient à une tâche planifiée",
+   "te1216HintCronReadOnly": "Il n’exécute que cette tâche. Ouvre un nouveau chat pour envoyer.",
++  "whatsNewFixNoticeAndSteer": "Retirer une carte d'erreur laisse un avis avec actions ; les bulles de steer n'affichent plus l'enveloppe du runtime.",
+   "whatsNewTitle": "Nouveautés de cette version",
+   "whatsNewHeading": "Nouveautés de Counter {version}",
+   "whatsNewIntro": "Première version publique de Counter 1.5.0, basée sur Hermes Console 1.5.0.",
+diff --git a/lib/l10n/app_it.arb b/lib/l10n/app_it.arb
+--- a/lib/l10n/app_it.arb
++++ b/lib/l10n/app_it.arb
+@@ -11504,7 +11504,7 @@
+   "whatsNewFirstRunOrderTitle": "Schermata iniziale riordinata",
+   "whatsNewFirstRunOrder": "La rete dell’app viene prima e consigliata; scansione o link di abbinamento, poi Dashboard, Nous Portal per ultimo.",
+   "whatsNewReadableMessagesTitle": "Messaggi più leggibili",
+-  "whatsNewReadableMessages": "I messaggi lunghi si ripiegano a dieci righe e si aprono con un tocco; i blocchi persona e skill diventano etichette.",
++  "whatsNewReadableMessages": "Le iniezioni di persona, skill, memoria e plugin diventano chip espandibili; la compattazione diventa un divisore; i messaggi lunghi si piegano a dieci righe.",
+   "whatsNewFixTerminalCrash": "Aprire il terminale non va più in crash leggendo la dimensione del carattere.",
+   "whatsNewFixRoutePicker": "Il selettore «Modalità di instradamento» usa lo stesso pannello del resto delle Impostazioni.",
+   "whatsNewFixExternalLinks": "I link a Nous Portal e gli altri link esterni si aprono nel browser di sistema, senza schermata bianca.",
+@@ -11524,6 +11524,7 @@
+   "te1216HintSessionBusy": "Un altro turno è ancora in corso e il messaggio non è entrato in coda. Riprova quando finisce.",
+   "te1216TitleCronReadOnly": "Questa chat appartiene a un’attività pianificata",
+   "te1216HintCronReadOnly": "Esegue solo quell’attività. Apri una nuova chat per inviare.",
++  "whatsNewFixNoticeAndSteer": "Rimuovere una scheda di errore lascia un avviso con azioni; i messaggi steer non mostrano più l'involucro del runtime.",
+   "whatsNewTitle": "Novità di questa versione",
+   "whatsNewHeading": "Novità di Counter {version}",
+   "whatsNewIntro": "La prima versione pubblica di Counter 1.5.0, basata su Hermes Console 1.5.0.",
+diff --git a/lib/l10n/app_ja.arb b/lib/l10n/app_ja.arb
+--- a/lib/l10n/app_ja.arb
++++ b/lib/l10n/app_ja.arb
+@@ -11504,7 +11504,7 @@
+   "whatsNewFirstRunOrderTitle": "初回画面を並べ替え",
+   "whatsNewFirstRunOrder": "アプリネットワークを先頭でおすすめに。QR かペアリングリンク、次に Dashboard、Nous Portal は最後です。",
+   "whatsNewReadableMessagesTitle": "メッセージが読みやすく",
+-  "whatsNewReadableMessages": "長いメッセージは 10 行に折りたたみ、タップで展開。ペルソナやスキルのフックは小さなタグになります。",
++  "whatsNewReadableMessages": "ペルソナ・スキル・メモリ・プラグインの注入は展開できるチップに、圧縮は区切り線に、長いメッセージは 10 行で折りたたみます。",
+   "whatsNewFixTerminalCrash": "ターミナルを開くとき、文字サイズの読み込みで落ちなくなりました。",
+   "whatsNewFixRoutePicker": "「ルート方式」の選択は、設定と同じ共通パネルになりました。",
+   "whatsNewFixExternalLinks": "Nous Portal などの外部リンクは、白画面ではなくシステムブラウザで開きます。",
+@@ -11524,6 +11524,7 @@
+   "te1216HintSessionBusy": "別のターンがまだ実行中で、メッセージをキューに入れられませんでした。終わってから再試行してください。",
+   "te1216TitleCronReadOnly": "このチャットは定期タスクのものです",
+   "te1216HintCronReadOnly": "そのタスクだけを実行します。新しいチャットを開いて送信してください。",
++  "whatsNewFixNoticeAndSteer": "エラーカードを削除しても操作付きの一行通知が残り、ステア発言のバブルに実行時の包封は出ません。",
+   "whatsNewTitle": "このバージョンの新機能",
+   "whatsNewHeading": "Counter {version} の新機能",
+   "whatsNewIntro": "Hermes Console 1.5.0 をベースにした Counter 1.5.0 の最初の公開版です。",
+diff --git a/lib/l10n/app_ko.arb b/lib/l10n/app_ko.arb
+--- a/lib/l10n/app_ko.arb
++++ b/lib/l10n/app_ko.arb
+@@ -11504,7 +11504,7 @@
+   "whatsNewFirstRunOrderTitle": "첫 화면 순서 변경",
+   "whatsNewFirstRunOrder": "앱 네트워크를 맨 앞에 추천으로; QR 또는 페어링 링크, 그다음 Dashboard, Nous Portal은 마지막입니다.",
+   "whatsNewReadableMessagesTitle": "메시지 읽기 편하게",
+-  "whatsNewReadableMessages": "긴 메시지는 10줄로 접히고 탭하면 펼쳐집니다. 페르소나와 스킬 훅은 작은 태그가 됩니다.",
++  "whatsNewReadableMessages": "페르소나·스킬·메모리·플러그인 주입은 펼칠 수 있는 칩으로, 압축은 구분선으로, 긴 메시지는 10줄에서 접힙니다.",
+   "whatsNewFixTerminalCrash": "터미널을 열 때 글꼴 크기를 읽다가 더 이상 죽지 않습니다.",
+   "whatsNewFixRoutePicker": "'라우팅 방식' 선택기가 설정의 다른 항목과 같은 공통 패널을 씁니다.",
+   "whatsNewFixExternalLinks": "Nous Portal 등 외부 링크가 빈 화면 대신 시스템 브라우저로 열립니다.",
+@@ -11524,6 +11524,7 @@
+   "te1216HintSessionBusy": "다른 턴이 아직 실행 중이라 메시지를 대기열에 넣지 못했습니다. 끝난 뒤 다시 시도하세요.",
+   "te1216TitleCronReadOnly": "이 채팅은 예약 작업에 속합니다",
+   "te1216HintCronReadOnly": "그 작업만 실행합니다. 새 채팅을 열어 보내세요.",
++  "whatsNewFixNoticeAndSteer": "오류 카드를 지워도 동작 버튼이 있는 한 줄 알림이 남고, 스티어 버블에 런타임 래퍼가 표시되지 않습니다.",
+   "whatsNewTitle": "이번 버전의 새로운 기능",
+   "whatsNewHeading": "Counter {version}의 새로운 기능",
+   "whatsNewIntro": "Hermes Console 1.5.0 기반의 Counter 1.5.0 첫 공개 버전입니다.",
+diff --git a/lib/l10n/app_pt.arb b/lib/l10n/app_pt.arb
+--- a/lib/l10n/app_pt.arb
++++ b/lib/l10n/app_pt.arb
+@@ -16396,7 +16396,7 @@
+   "whatsNewFirstRunOrderTitle": "Ecrã inicial reorganizado",
+   "whatsNewFirstRunOrder": "A rede do app vem primeiro e recomendada; digitalizar ou colar link, depois Dashboard, e Nous Portal no fim.",
+   "whatsNewReadableMessagesTitle": "Mensagens mais fáceis de ler",
+-  "whatsNewReadableMessages": "Mensagens longas ficam em dez linhas e abrem com um toque; blocos de persona e skills passam a etiquetas.",
++  "whatsNewReadableMessages": "Injeções de persona, skills, memória e plugins viram chips expansíveis; a compactação vira divisória; mensagens longas dobram em dez linhas.",
+   "whatsNewFixTerminalCrash": "Abrir o terminal já não falha ao ler o tamanho da letra.",
+   "whatsNewFixRoutePicker": "O seletor «Modo de rota» usa o mesmo painel do resto das Definições.",
+   "whatsNewFixExternalLinks": "Links do Nous Portal e outros abrem no navegador do sistema, sem ecrã em branco.",
+@@ -16416,6 +16416,7 @@
+   "te1216HintSessionBusy": "Outro turno ainda está rodando e sua mensagem não entrou na fila. Tente de novo quando terminar.",
+   "te1216TitleCronReadOnly": "Esta conversa pertence a uma tarefa agendada",
+   "te1216HintCronReadOnly": "Ela só executa essa tarefa. Abra uma nova conversa para enviar.",
++  "whatsNewFixNoticeAndSteer": "Remover um cartão de erro deixa um aviso com ações; balões de steer não mostram mais o envelope do runtime.",
+   "whatsNewTitle": "Novidades desta versão",
+   "whatsNewHeading": "Novidades do Counter {version}",
+   "whatsNewIntro": "A primeira versão pública do Counter 1.5.0, baseada no Hermes Console 1.5.0.",
+diff --git a/test/widget_test.dart b/test/widget_test.dart
+--- a/test/widget_test.dart
++++ b/test/widget_test.dart
+@@ -170,7 +170,7 @@
+       // Sin instancias guardadas y sin red: aparece el onboarding vacío.
+       // One plain sentence and one button: no ports, no jargon.
+       expect(
+-        find.text('Conecta Console con tu Hermes para empezar.'),
++        find.text('Conecta Counter con tu Hermes para empezar.'),
+         findsOneWidget,
+       );
+       expect(find.text('Conectar'), findsOneWidget);
+@@ -190,7 +190,7 @@
+       // La pantalla principal tiene su AppBar y el título por defecto:
+       // «CONSOLE».
+       expect(find.byType(HermesAppBar), findsOneWidget);
+-      expect(find.text('CONSOLE'), findsOneWidget);
++      expect(find.text('COUNTER'), findsOneWidget);
+       expect(find.text('HERMES CONSOLE'), findsNothing);
+     });
+ 
+diff --git a/ohos/AppScope/app.json5 b/ohos/AppScope/app.json5
+--- a/ohos/AppScope/app.json5
++++ b/ohos/AppScope/app.json5
+@@ -2,7 +2,7 @@
+   "app": {
+     "bundleName": "com.fourleven.counter",
+     "vendor": "Fourleven Studio",
+-    "versionCode": 14057,
++    "versionCode": 14058,
+     "versionName": "1.5.0",
+     "icon": "$media:app_icon",
+     "label": "$string:app_name"
+diff --git a/pubspec.yaml b/pubspec.yaml
+--- a/pubspec.yaml
++++ b/pubspec.yaml
+@@ -1,7 +1,7 @@
+ name: hermes_android
+ description: "Hermes Agent — chat with your Hermes Gateway API Server over LAN. SSE streaming, Bearer auth, session management."
+ publish_to: 'none'
+-version: 1.5.0+14057
++version: 1.5.0+14058
+ 
+ environment:
+   sdk: ^3.13.0
+diff --git a/lib/core/whats_new/whats_new_gate.dart b/lib/core/whats_new/whats_new_gate.dart
+--- a/lib/core/whats_new/whats_new_gate.dart
++++ b/lib/core/whats_new/whats_new_gate.dart
+@@ -7,7 +7,7 @@
+ import 'whats_new_entries.dart';
+ import 'whats_new_sheet.dart';
+ 
+-/// versionName+versionCode (`1.5.0+14057`) de la última vez que salió la
++/// versionName+versionCode (`1.5.0+14058`) de la última vez que salió la
+ /// ventana, o de la instalación nueva que no la enseñó.
+ const kWhatsNewSeenVersionKey = 'whats_new_seen_version';
+ 
+diff --git a/test/whats_new/whats_new_gate_test.dart b/test/whats_new/whats_new_gate_test.dart
+--- a/test/whats_new/whats_new_gate_test.dart
++++ b/test/whats_new/whats_new_gate_test.dart
+@@ -1,6 +1,6 @@
+ // «Novedades de esta versión»: cuándo sale la ventana tras actualizar.
+ //
+-// La marca es versionName+versionCode (`1.5.0+14057`): cada build publicado
++// La marca es versionName+versionCode (`1.5.0+14058`): cada build publicado
+ // con novedades sale una vez tras actualizar, aunque comparta versionName.
+ import 'package:flutter_test/flutter_test.dart';
+ import 'package:hermes_android/core/whats_new/whats_new_entries.dart';
+diff --git a/lib/core/screens/about_screen.dart b/lib/core/screens/about_screen.dart
+--- a/lib/core/screens/about_screen.dart
++++ b/lib/core/screens/about_screen.dart
+@@ -169,7 +169,7 @@
+       }
+       final segments = Uri.parse(location).pathSegments;
+       final tag = segments.isEmpty ? '' : segments.last;
+-      // Tags like `v1.5.0-ohos.14057`: compare base version, then build.
++      // Tags like `v1.5.0-ohos.14058`: compare base version, then build.
+       final latest = RegExp(
+         r'^v?(\d+(?:\.\d+)+)(?:-ohos\.(\d+))?',
+       ).firstMatch(tag);
+diff --git a/test/whats_new/whats_new_app_launch_test.dart b/test/whats_new/whats_new_app_launch_test.dart
+--- a/test/whats_new/whats_new_app_launch_test.dart
++++ b/test/whats_new/whats_new_app_launch_test.dart
+@@ -63,7 +63,7 @@
+       appName: 'Console',
+       packageName: 'dev.xpetalab.hermes',
+       version: '1.5.0',
+-      buildNumber: '14057',
++      buildNumber: '14058',
+       buildSignature: '',
+     );
+     final secure = <String, String>{'api_key_$_connId': 'key'};
+@@ -175,7 +175,7 @@
+     var app = await pumpApp(tester, prefs: prefs);
+     expect(await pumpFor(tester, _page), isTrue);
+     expect(home, findsOneWidget, reason: 'Home sigue debajo');
+-    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14057');
++    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14058');
+     await tester.tap(find.byKey(const ValueKey('whats-new-done')));
+     for (var i = 0; i < 20; i++) {
+       await tester.pump(const Duration(milliseconds: 50));
+diff --git a/test/whats_new/whats_new_launcher_test.dart b/test/whats_new/whats_new_launcher_test.dart
+--- a/test/whats_new/whats_new_launcher_test.dart
++++ b/test/whats_new/whats_new_launcher_test.dart
+@@ -10,7 +10,7 @@
+ class _Harness {
+   _Harness(this.prefs, {String? Function()? version, int? Function()? build})
+     : _version = version ?? (() => '1.5.0'),
+-      _build = build ?? (() => 14057);
++      _build = build ?? (() => 14058);
+ 
+   final SharedPreferences prefs;
+   final String? Function() _version;
+@@ -64,8 +64,8 @@
+     await tester.pumpWidget(h.app());
+     h.launcher.start();
+     await _frames(tester);
+-    expect(h.shown, [whatsNewForBuild('1.5.0', 14057)]);
+-    expect(h.prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14057');
++    expect(h.shown, [whatsNewForBuild('1.5.0', 14058)]);
++    expect(h.prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14058');
+     h.launcher.start();
+     await _frames(tester);
+     expect(h.shown, hasLength(1));
+diff --git a/test/whats_new/whats_new_sheet_test.dart b/test/whats_new/whats_new_sheet_test.dart
+--- a/test/whats_new/whats_new_sheet_test.dart
++++ b/test/whats_new/whats_new_sheet_test.dart
+@@ -320,7 +320,7 @@
+     final prefs = await SharedPreferences.getInstance();
+     expect(prefs.getString(kWhatsNewSeenVersionKey), '1.4.4');
+     final gate = WhatsNewGate(prefs);
+-    expect(gate.due('1.5.0', build: 14057, upgraded: true), isNotNull,
++    expect(gate.due('1.5.0', build: 14058, upgraded: true), isNotNull,
+         reason: 'reabrir no cuenta como la vez tras actualizar');
+   });
+ }
+diff --git a/test/whats_new/whats_new_entries_test.dart b/test/whats_new/whats_new_entries_test.dart
+--- a/test/whats_new/whats_new_entries_test.dart
++++ b/test/whats_new/whats_new_entries_test.dart
+@@ -27,14 +27,14 @@
+     final ids = whatsNewReleases.map((r) => '${r.version}+${r.build}').toList();
+     expect(ids.toSet(), hasLength(ids.length));
+     expect(whatsNewReleases.first.version, '1.5.0');
+-    expect(whatsNewReleases.first.build, 14057);
++    expect(whatsNewReleases.first.build, 14058);
+     expect(whatsNewLatest, same(whatsNewReleases.first));
+-    expect(whatsNewForBuild('1.5.0', 14057), same(whatsNewReleases.first));
+-    expect(whatsNewForBuild('1.5.0', 14056), isNull);
++    expect(whatsNewForBuild('1.5.0', 14058), same(whatsNewReleases.first));
++    expect(whatsNewForBuild('1.5.0', 14057), isNull);
+   });
+ 
+-  test('1.5.0 build 14057: nuestros destacados y arreglos', () {
+-    final release = whatsNewForBuild('1.5.0', 14057)!;
++  test('1.5.0 build 14058: nuestros destacados y arreglos', () {
++    final release = whatsNewForBuild('1.5.0', 14058)!;
+     expect(release.highlights.length, 3);
+     expect(release.fixes.length, inInclusiveRange(1, 5));
+     final texts = [

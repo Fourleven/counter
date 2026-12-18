@@ -216,3 +216,17 @@
   upstream: 上游没有上下文标签本地化/中性 chip；4 个 error code 在 Desktop 有文案、Console 只回退 layer 文案。
   drop_when: 上游补上标签本地化、错误码文案或上下文 chip 样式后回退。
   conflict_risk: chat_screen.dart、hook_context.dart、memory_context.dart、turn_error_copy.dart、lib/l10n/app_*.arb（9 个）、version 文件、hook_context_test / whats_new 测试
+- id: batch36-08-whatsnew-send-refusal
+  file: 0030-batch36-08-whatsnew-send-refusal.patch
+  why: >-
+    08 包（14058）：发布体验收尾。
+    ① 「此版本的新功能」文案跟上大更新：readableMessages 9 语改为说明上下文小标签/压缩分隔线/长消息折叠；
+    新增 fixNoticeAndSteer（9 语）并进 fixes 列表（错误卡移除后的一行提示与按钮、steer 去掉包封）。
+    ② 发送被拒的持久状态行：`_sendRefused` 除了 snackbar 还设 `_sendRefusalText`，在输入框上方显示
+    `_SendRefusalLine`（error 图标 + 说明 + 重试 + 关闭）；`_retryRefusedSend` 用当前生命周期/代数/profile ticket
+    调 `_foregroundSend`；`_foregroundSend` 开始即清掉旧提示。
+    ③ 测试旧债：widget_test 两条旧上游字面量改对（Conecta Counter / COUNTER）。
+    版本 14058。
+  upstream: 上游 whatsNew 无我们这批文案；发送被拒只有 snackbar，无持久状态行。
+  drop_when: 上游提供发送失败状态条或自有 whatsNew 后回退。
+  conflict_risk: chat_screen.dart、whats_new_entries.dart、whats_new_sheet.dart、lib/l10n/app_*.arb（9 个）、version 文件、widget_test / whats_new 测试
