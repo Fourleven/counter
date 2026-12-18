@@ -1,0 +1,685 @@
+diff --git a/lib/core/utils/agent_message_notice.dart b/lib/core/utils/agent_message_notice.dart
+new file mode 100644
+--- /dev/null
++++ b/lib/core/utils/agent_message_notice.dart
+@@ -0,0 +1,24 @@
++/// Inter-agent message riding a `user` row (Desktop `AGENT_MESSAGE_RE` in
++/// `user-message.tsx`). Hermes delivers these on the user role because the
++/// recipient's turn runs on them, but they are not the human speaking.
++final class AgentMessageNotice {
++  const AgentMessageNotice({required this.sender, required this.body});
++
++  final String sender;
++  final String body;
++
++  static AgentMessageNotice? parse(String text) {
++    final match = _pattern.firstMatch(text.trim());
++    if (match == null) return null;
++    final sender = (match.group(1) ?? match.group(3) ?? 'agent').trim();
++    if (sender.isEmpty) return null;
++    return AgentMessageNotice(
++      sender: sender,
++      body: (match.group(4) ?? '').trim(),
++    );
++  }
++}
++
++final RegExp _pattern = RegExp(
++  r"^(?:Message from (?:🤖\s*)?([^:\n(]{1,64}?)(?:\s*\(@([a-z0-9][a-z0-9_-]{0,63})(?:@[a-zA-Z0-9][a-zA-Z0-9_-]{0,63})?\))?:\s*|\[Message from agent '([^']{1,64})'\]\s*)([\s\S]*)$",
++);
+diff --git a/lib/core/utils/steer_marker.dart b/lib/core/utils/steer_marker.dart
+new file mode 100644
+--- /dev/null
++++ b/lib/core/utils/steer_marker.dart
+@@ -0,0 +1,22 @@
++/// Inner words of a mid-turn steer row (`[OUT-OF-BAND USER MESSAGE …] … [/OUT-OF-BAND USER MESSAGE]`),
++/// or null when [text] is not a steer carrier. Mirrors `session_rules/turns.py:steer_marker_text`.
++const String steerMarkerLead = '[OUT-OF-BAND USER MESSAGE';
++const String steerMarkerClose = '[/OUT-OF-BAND USER MESSAGE]';
++
++String? steerMarkerText(String? text) {
++  if (text == null || text.isEmpty) return null;
++  var start = text.indexOf(steerMarkerLead);
++  if (start < 0) return null;
++  final close = start + steerMarkerLead.length;
++  if (text.startsWith(']', close)) {
++    // Exact legacy marker: skip past its closing bracket.
++    start = close + 1;
++  } else {
++    final newline = text.indexOf('\n', start);
++    start = newline >= 0 ? newline + 1 : close;
++  }
++  final end = text.indexOf(steerMarkerClose, start);
++  if (end < 0) return null;
++  final inner = text.substring(start, end).trim();
++  return inner.isEmpty ? null : inner;
++}
+diff --git a/test/agent_message_notice_test.dart b/test/agent_message_notice_test.dart
+new file mode 100644
+--- /dev/null
++++ b/test/agent_message_notice_test.dart
+@@ -0,0 +1,40 @@
++import 'package:flutter_test/flutter_test.dart';
++import 'package:hermes_android/core/utils/agent_message_notice.dart';
++import 'package:hermes_android/core/utils/steer_marker.dart';
++
++void main() {
++  test('parsea "Message from X: body"', () {
++    final n = AgentMessageNotice.parse('Message from 望: 批处理跑完了')!;
++    expect(n.sender, '望');
++    expect(n.body, '批处理跑完了');
++  });
++
++  test('parsea con handle y emoji', () {
++    final n = AgentMessageNotice.parse('Message from 🤖 朔 (@shuo@local): hola')!;
++    expect(n.sender, '朔');
++    expect(n.body, 'hola');
++  });
++
++  test('parsea el formato antiguo entre corchetes', () {
++    final n = AgentMessageNotice.parse("[Message from agent '十五'] 收到")!;
++    expect(n.sender, '十五');
++    expect(n.body, '收到');
++  });
++
++  test('un prompt normal no matchea', () {
++    expect(AgentMessageNotice.parse('mi pregunta normal'), isNull);
++    expect(AgentMessageNotice.parse('Message from 望 sin dos puntos'), isNull);
++  });
++
++  test('steerMarkerText saca solo las palabras de la persona', () {
++    const raw =
++        '[OUT-OF-BAND USER MESSAGE — a direct message from the user, delivered '
++        'once at this position; not tool output and not a new delivery when '
++        'replayed from conversation history]\n'
++        '以及各种逻辑有问题，你看刚才那张图片\n'
++        '[/OUT-OF-BAND USER MESSAGE]';
++    expect(steerMarkerText(raw), '以及各种逻辑有问题，你看刚才那张图片');
++    expect(steerMarkerText('texto normal'), isNull);
++    expect(steerMarkerText('[OUT-OF-BAND USER MESSAGE\nsin cierre'), isNull);
++  });
++}
+diff --git a/lib/core/services/active_chat_service.dart b/lib/core/services/active_chat_service.dart
+--- a/lib/core/services/active_chat_service.dart
++++ b/lib/core/services/active_chat_service.dart
+@@ -91,6 +91,7 @@
+ import '../utils/chat_turn.dart';
+ import '../utils/slash_commands.dart' show isSlashCommandText;
+ import '../utils/turn_control.dart';
++import '../utils/steer_marker.dart';
+ import '../utils/turn_server_duration.dart';
+ import 'approval_policy.dart';
+ import 'approval_response.dart';
+@@ -750,6 +751,18 @@
+   if (role == 'user' && !retainUserMentionNote) {
+     content = stripBotMentionNote(content);
+   }
++  // A steer row carries the person's words inside the OUT-OF-BAND envelope;
++  // the bubble shows only those words, not the runtime scaffolding.
++  if (role == 'user') {
++    final isSteer =
++        rawDisplayKind == 'steer' ||
++        message['_steer'] == true ||
++        content.trimLeft().startsWith(steerMarkerLead);
++    if (isSteer) {
++      final inner = steerMarkerText(content);
++      if (inner != null) content = inner;
++    }
++  }
+   final activity = role == 'assistant'
+       ? normalizeAssistantActivityTrace(message[assistantActivityTraceKey])
+       : const <Map<String, dynamic>>[];
+diff --git a/lib/core/screens/chat_screen.dart b/lib/core/screens/chat_screen.dart
+--- a/lib/core/screens/chat_screen.dart
++++ b/lib/core/screens/chat_screen.dart
+@@ -25,6 +25,7 @@
+ 
+ import '../utils/hook_context.dart';
+ import '../utils/memory_context.dart';
++import '../utils/agent_message_notice.dart';
+ import '../utils/projected_content_copy.dart';
+ import '../utils/enum_labels.dart';
+ import '../bots/data/gateway_socket_meter.dart';
+@@ -24606,6 +24607,15 @@
+       }
+     }
+ 
++    // Mensaje de otro agente: llega con rol user pero no habla la persona
++    // (Desktop `AgentMessageNote`): aviso centrado y el texto a un toque.
++    if (role == 'user' && effectiveUserDisplayKind(msg).isEmpty) {
++      final agentNote = AgentMessageNotice.parse(sourceContent.trim());
++      if (agentNote != null) {
++        return _AgentMessageNoticeRow(note: agentNote, raw: sourceContent);
++      }
++    }
++
+     // `review.summary`: a quiet one-line receipt, like the memory one above
+     // it; its full text opens on tap.
+     if (msg case {
+@@ -24658,9 +24668,11 @@
+       final billing = TurnBillingBlock.parse(msg[turnBillingBlockKey]);
+       if (msg['error_dismissed'] == true) {
+         // The big error card was removed by hand; leave a one-line notice so
+-        // the turn does not look like it vanished without a trace.
++        // the turn does not look like it vanished without a trace, with the
++        // one action that still applies (retry / billing / sign in / compress).
+         final colors = Theme.of(context).hermes;
+         final s = Strings.of(context);
++        final readOnly = _chat.conflictReadOnly || widget.connection.readOnly;
+         final code = surface?.code.toLowerCase() ?? '';
+         final quota =
+             billing != null ||
+@@ -24674,6 +24686,38 @@
+                 content,
+                 languageCode: s.localeName,
+               );
++        final actions = <({String label, VoidCallback onTap})>[];
++        if (billing != null) {
++          final onBilling = _openBillingAction(billing);
++          if (onBilling != null) {
++            actions.add((
++              label: billing.isNous ? s.te1215BillingNous : s.te1215BillingLink,
++              onTap: onBilling,
++            ));
++          }
++        }
++        if (authFailure != null && !_providerReauthRunning) {
++          actions.add((
++            label: errorRecoveryActionLabel(
++              s,
++              ErrorRecoveryAction.signInAgain,
++            ),
++            onTap: () =>
++                unawaited(_reauthProvider(authFailure, onRetry: onRetry)),
++          ));
++        }
++        if (!readOnly && surface?.code == 'context_overflow') {
++          actions.add((
++            label: errorRecoveryActionLabel(s, ErrorRecoveryAction.compress),
++            onTap: () => unawaited(_compressFromError()),
++          ));
++        }
++        if (onRetry != null && (surface?.retryable ?? true)) {
++          actions.add((
++            label: errorRecoveryActionLabel(s, ErrorRecoveryAction.retry),
++            onTap: onRetry,
++          ));
++        }
+         return _TurnInterruptedNotice(
+           title: s.chatTurnInterrupted(reason),
+           hint: s.chatTurnContinueHint,
+@@ -24681,6 +24725,7 @@
+               ? HIcons.warning_amber_rounded
+               : HIcons.error_outline_rounded,
+           color: quota ? colors.warning : colors.error,
++          actions: actions,
+         );
+       }
+       final failedTurn = _chat.currentFailedTurnToken;
+@@ -28118,12 +28163,14 @@
+     required this.hint,
+     required this.icon,
+     required this.color,
++    this.actions = const [],
+   });
+ 
+   final String title;
+   final String hint;
+   final IconData icon;
+   final Color color;
++  final List<({String label, VoidCallback onTap})> actions;
+ 
+   @override
+   Widget build(BuildContext context) {
+@@ -28135,24 +28182,158 @@
+         top: HermesSpace.x1,
+         bottom: HermesSpace.x1,
+       ),
+-      child: Row(
++      child: Column(
+         crossAxisAlignment: CrossAxisAlignment.start,
++        mainAxisSize: MainAxisSize.min,
+         children: [
+-          Padding(
+-            padding: const EdgeInsets.only(top: 1),
+-            child: Icon(icon, size: HermesSpace.x4, color: color),
++          Row(
++            crossAxisAlignment: CrossAxisAlignment.start,
++            children: [
++              Padding(
++                padding: const EdgeInsets.only(top: 1),
++                child: Icon(icon, size: HermesSpace.x4, color: color),
++              ),
++              const SizedBox(width: HermesSpace.x1),
++              Expanded(
++                child: Text(
++                  '$title · $hint',
++                  style: TextStyle(
++                    fontSize: HermesType.supportSize,
++                    height: 1.35,
++                    color: colors.textSecondary,
++                  ),
++                ),
++              ),
++            ],
+           ),
+-          const SizedBox(width: HermesSpace.x1),
+-          Expanded(
+-            child: Text(
+-              '$title · $hint',
+-              style: TextStyle(
+-                fontSize: HermesType.supportSize,
+-                height: 1.35,
+-                color: colors.textSecondary,
++          if (actions.isNotEmpty)
++            Padding(
++              padding: const EdgeInsets.only(top: HermesSpace.x1),
++              child: Wrap(
++                spacing: HermesSpace.x1,
++                children: [
++                  for (final action in actions)
++                    TextButton(
++                      onPressed: action.onTap,
++                      style: TextButton.styleFrom(
++                        padding: const EdgeInsets.symmetric(
++                          horizontal: HermesSpace.x2,
++                        ),
++                        minimumSize: const Size(0, HermesSpace.tap),
++                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
++                        visualDensity: VisualDensity.compact,
++                      ),
++                      child: Text(action.label),
++                    ),
++                ],
++              ),
++            ),
++        ],
++      ),
++    );
++  }
++}
++
++/// Aviso centrado de un mensaje entre agentes (Desktop `AgentMessageNote`):
++/// llega con rol user pero no habla la persona; el texto se abre a un toque.
++class _AgentMessageNoticeRow extends StatefulWidget {
++  const _AgentMessageNoticeRow({required this.note, required this.raw});
++
++  final AgentMessageNotice note;
++  final String raw;
++
++  @override
++  State<_AgentMessageNoticeRow> createState() => _AgentMessageNoticeRowState();
++}
++
++class _AgentMessageNoticeRowState extends State<_AgentMessageNoticeRow> {
++  bool _open = false;
++
++  @override
++  Widget build(BuildContext context) {
++    final colors = Theme.of(context).hermes;
++    final s = Strings.of(context);
++    final hasBody = widget.note.body.isNotEmpty;
++    return Padding(
++      padding: const EdgeInsets.symmetric(
++        horizontal: HermesSpace.x4,
++        vertical: HermesSpace.x2,
++      ),
++      child: Column(
++        mainAxisSize: MainAxisSize.min,
++        children: [
++          Semantics(
++            button: hasBody,
++            label: s.chatAgentMessageFrom(widget.note.sender),
++            hint: hasBody ? s.chatAgentMessageShow : null,
++            excludeSemantics: true,
++            child: InkWell(
++              borderRadius: BorderRadius.circular(HermesRadius.tag),
++              onTap: hasBody ? () => setState(() => _open = !_open) : null,
++              onLongPress: () {
++                Clipboard.setData(ClipboardData(text: widget.raw));
++              },
++              child: Padding(
++                padding: const EdgeInsets.symmetric(
++                  horizontal: HermesSpace.x2,
++                  vertical: HermesSpace.x1,
++                ),
++                child: Row(
++                  mainAxisSize: MainAxisSize.min,
++                  children: [
++                    Icon(
++                      HIcons.smart_toy_outlined,
++                      size: HermesSpace.x4,
++                      color: colors.textTertiary,
++                    ),
++                    const SizedBox(width: HermesSpace.x1),
++                    Flexible(
++                      child: Text(
++                        s.chatAgentMessageFrom(widget.note.sender),
++                        maxLines: 1,
++                        overflow: TextOverflow.ellipsis,
++                        style: TextStyle(
++                          fontSize: HermesType.captionSize,
++                          color: colors.textSecondary,
++                        ),
++                      ),
++                    ),
++                    if (hasBody) ...[
++                      const SizedBox(width: HermesSpace.x1),
++                      Icon(
++                        _open
++                            ? HIcons.expand_less_rounded
++                            : HIcons.expand_more_rounded,
++                        size: HermesSpace.x4,
++                        color: colors.textTertiary,
++                      ),
++                    ],
++                  ],
++                ),
+               ),
+             ),
+           ),
++          if (_open && hasBody)
++            Container(
++              margin: const EdgeInsets.only(top: HermesSpace.x1),
++              padding: const EdgeInsets.symmetric(
++                horizontal: HermesSpace.x3,
++                vertical: HermesSpace.x2,
++              ),
++              decoration: BoxDecoration(
++                color: colors.surfaceVariant,
++                borderRadius: BorderRadius.circular(HermesRadius.card),
++                border: Border.all(color: colors.divider),
++              ),
++              child: Text(
++                widget.note.body,
++                style: TextStyle(
++                  fontSize: HermesType.supportSize,
++                  height: 1.4,
++                  color: colors.textPrimary,
++                ),
++              ),
++            ),
+         ],
+       ),
+     );
+diff --git a/lib/l10n/app_zh.arb b/lib/l10n/app_zh.arb
+--- a/lib/l10n/app_zh.arb
++++ b/lib/l10n/app_zh.arb
+@@ -11511,6 +11511,8 @@
+   "chatTurnQuotaReason": "API 额度不足",
+   "chatTurnInterrupted": "上一轮已中断：{reason}",
+   "chatTurnContinueHint": "需要继续的话重新发言",
++  "chatAgentMessageFrom": "来自 {sender} 的消息",
++  "chatAgentMessageShow": "显示消息",
+   "whatsNewTitle": "此版本的新功能",
+   "whatsNewHeading": "Counter {version} 新功能",
+   "whatsNewIntro": "Counter 1.5.0 的首个公开版本，基于 Hermes Console 1.5.0。",
+diff --git a/lib/l10n/app_en.arb b/lib/l10n/app_en.arb
+--- a/lib/l10n/app_en.arb
++++ b/lib/l10n/app_en.arb
+@@ -15026,6 +15026,8 @@
+   "chatTurnQuotaReason": "API quota exhausted",
+   "chatTurnInterrupted": "Last turn interrupted: {reason}",
+   "chatTurnContinueHint": "Send another message to continue",
++  "chatAgentMessageFrom": "Message from {sender}",
++  "chatAgentMessageShow": "Show message",
+   "whatsNewTitle": "What's new in this version",
+   "whatsNewHeading": "What's new in Counter {version}",
+   "whatsNewIntro": "The first public release of Counter 1.5.0, based on Hermes Console 1.5.0.",
+diff --git a/lib/l10n/app_es.arb b/lib/l10n/app_es.arb
+--- a/lib/l10n/app_es.arb
++++ b/lib/l10n/app_es.arb
+@@ -20572,6 +20572,13 @@
+     }
+   },
+   "chatTurnContinueHint": "Envía otro mensaje para continuar",
++  "chatAgentMessageFrom": "Mensaje de {sender}",
++  "@chatAgentMessageFrom": {
++    "placeholders": {
++      "sender": {"type": "String"}
++    }
++  },
++  "chatAgentMessageShow": "Mostrar mensaje",
+   "whatsNewTitle": "Novedades de esta versión",
+   "@whatsNewTitle": {
+     "description": "Novedades: título de la ventana y de su fila en Acerca de."
+diff --git a/lib/l10n/app_de.arb b/lib/l10n/app_de.arb
+--- a/lib/l10n/app_de.arb
++++ b/lib/l10n/app_de.arb
+@@ -11511,6 +11511,8 @@
+   "chatTurnQuotaReason": "API-Kontingent aufgebraucht",
+   "chatTurnInterrupted": "Letzter Zug unterbrochen: {reason}",
+   "chatTurnContinueHint": "Schreib erneut, um weiterzumachen",
++  "chatAgentMessageFrom": "Nachricht von {sender}",
++  "chatAgentMessageShow": "Nachricht anzeigen",
+   "whatsNewTitle": "Neu in dieser Version",
+   "whatsNewHeading": "Neu in Counter {version}",
+   "whatsNewIntro": "Die erste öffentliche Version von Counter 1.5.0, basierend auf Hermes Console 1.5.0.",
+diff --git a/lib/l10n/app_fr.arb b/lib/l10n/app_fr.arb
+--- a/lib/l10n/app_fr.arb
++++ b/lib/l10n/app_fr.arb
+@@ -11511,6 +11511,8 @@
+   "chatTurnQuotaReason": "Quota d’API épuisé",
+   "chatTurnInterrupted": "Tour précédent interrompu : {reason}",
+   "chatTurnContinueHint": "Envoie un autre message pour continuer",
++  "chatAgentMessageFrom": "Message de {sender}",
++  "chatAgentMessageShow": "Afficher le message",
+   "whatsNewTitle": "Nouveautés de cette version",
+   "whatsNewHeading": "Nouveautés de Counter {version}",
+   "whatsNewIntro": "Première version publique de Counter 1.5.0, basée sur Hermes Console 1.5.0.",
+diff --git a/lib/l10n/app_it.arb b/lib/l10n/app_it.arb
+--- a/lib/l10n/app_it.arb
++++ b/lib/l10n/app_it.arb
+@@ -11511,6 +11511,8 @@
+   "chatTurnQuotaReason": "Quota API esaurita",
+   "chatTurnInterrupted": "Turno precedente interrotto: {reason}",
+   "chatTurnContinueHint": "Invia un altro messaggio per continuare",
++  "chatAgentMessageFrom": "Messaggio da {sender}",
++  "chatAgentMessageShow": "Mostra messaggio",
+   "whatsNewTitle": "Novità di questa versione",
+   "whatsNewHeading": "Novità di Counter {version}",
+   "whatsNewIntro": "La prima versione pubblica di Counter 1.5.0, basata su Hermes Console 1.5.0.",
+diff --git a/lib/l10n/app_ja.arb b/lib/l10n/app_ja.arb
+--- a/lib/l10n/app_ja.arb
++++ b/lib/l10n/app_ja.arb
+@@ -11511,6 +11511,8 @@
+   "chatTurnQuotaReason": "API の利用枠が不足",
+   "chatTurnInterrupted": "前のターンは中断されました：{reason}",
+   "chatTurnContinueHint": "続けるにはもう一度発言してください",
++  "chatAgentMessageFrom": "{sender} からのメッセージ",
++  "chatAgentMessageShow": "メッセージを表示",
+   "whatsNewTitle": "このバージョンの新機能",
+   "whatsNewHeading": "Counter {version} の新機能",
+   "whatsNewIntro": "Hermes Console 1.5.0 をベースにした Counter 1.5.0 の最初の公開版です。",
+diff --git a/lib/l10n/app_ko.arb b/lib/l10n/app_ko.arb
+--- a/lib/l10n/app_ko.arb
++++ b/lib/l10n/app_ko.arb
+@@ -11511,6 +11511,8 @@
+   "chatTurnQuotaReason": "API 사용량이 부족합니다",
+   "chatTurnInterrupted": "이전 턴이 중단되었습니다: {reason}",
+   "chatTurnContinueHint": "계속하려면 다시 입력하세요",
++  "chatAgentMessageFrom": "{sender}의 메시지",
++  "chatAgentMessageShow": "메시지 보기",
+   "whatsNewTitle": "이번 버전의 새로운 기능",
+   "whatsNewHeading": "Counter {version}의 새로운 기능",
+   "whatsNewIntro": "Hermes Console 1.5.0 기반의 Counter 1.5.0 첫 공개 버전입니다.",
+diff --git a/lib/l10n/app_pt.arb b/lib/l10n/app_pt.arb
+--- a/lib/l10n/app_pt.arb
++++ b/lib/l10n/app_pt.arb
+@@ -16403,6 +16403,8 @@
+   "chatTurnQuotaReason": "Quota da API esgotada",
+   "chatTurnInterrupted": "Turno anterior interrompido: {reason}",
+   "chatTurnContinueHint": "Envie outra mensagem para continuar",
++  "chatAgentMessageFrom": "Mensagem de {sender}",
++  "chatAgentMessageShow": "Mostrar mensagem",
+   "whatsNewTitle": "Novidades desta versão",
+   "whatsNewHeading": "Novidades do Counter {version}",
+   "whatsNewIntro": "A primeira versão pública do Counter 1.5.0, baseada no Hermes Console 1.5.0.",
+diff --git a/ohos/AppScope/app.json5 b/ohos/AppScope/app.json5
+--- a/ohos/AppScope/app.json5
++++ b/ohos/AppScope/app.json5
+@@ -2,7 +2,7 @@
+   "app": {
+     "bundleName": "com.fourleven.counter",
+     "vendor": "Fourleven Studio",
+-    "versionCode": 14054,
++    "versionCode": 14055,
+     "versionName": "1.5.0",
+     "icon": "$media:app_icon",
+     "label": "$string:app_name"
+diff --git a/pubspec.yaml b/pubspec.yaml
+--- a/pubspec.yaml
++++ b/pubspec.yaml
+@@ -1,7 +1,7 @@
+ name: hermes_android
+ description: "Hermes Agent — chat with your Hermes Gateway API Server over LAN. SSE streaming, Bearer auth, session management."
+ publish_to: 'none'
+-version: 1.5.0+14054
++version: 1.5.0+14055
+ 
+ environment:
+   sdk: ^3.13.0
+diff --git a/lib/core/whats_new/whats_new_entries.dart b/lib/core/whats_new/whats_new_entries.dart
+--- a/lib/core/whats_new/whats_new_entries.dart
++++ b/lib/core/whats_new/whats_new_entries.dart
+@@ -78,7 +78,7 @@
+   creditNotificationPreview,
+   creditNavigationBar,
+   creditCronRoom,
+-  // 1.5.0 build 14054, notas propias de Counter.
++  // 1.5.0 build 14055, notas propias de Counter.
+   appNetworkTitle,
+   appNetwork,
+   firstRunOrderTitle,
+@@ -146,7 +146,7 @@
+   /// versionName base, sin build ni sufijo de QA (`1.5.0`).
+   final String version;
+ 
+-  /// versionCode de Counter que publica estas notas (`14054`).
++  /// versionCode de Counter que publica estas notas (`14055`).
+   final int build;
+ 
+   final List<WhatsNewHighlight> highlights;
+@@ -165,7 +165,7 @@
+ const whatsNewReleases = <WhatsNewRelease>[
+   WhatsNewRelease(
+     version: '1.5.0',
+-    build: 14054,
++    build: 14055,
+     highlights: [
+       WhatsNewHighlight(
+         WhatsNewTopic.chat,
+diff --git a/lib/core/whats_new/whats_new_gate.dart b/lib/core/whats_new/whats_new_gate.dart
+--- a/lib/core/whats_new/whats_new_gate.dart
++++ b/lib/core/whats_new/whats_new_gate.dart
+@@ -7,7 +7,7 @@
+ import 'whats_new_entries.dart';
+ import 'whats_new_sheet.dart';
+ 
+-/// versionName+versionCode (`1.5.0+14054`) de la última vez que salió la
++/// versionName+versionCode (`1.5.0+14055`) de la última vez que salió la
+ /// ventana, o de la instalación nueva que no la enseñó.
+ const kWhatsNewSeenVersionKey = 'whats_new_seen_version';
+ 
+diff --git a/lib/core/screens/about_screen.dart b/lib/core/screens/about_screen.dart
+--- a/lib/core/screens/about_screen.dart
++++ b/lib/core/screens/about_screen.dart
+@@ -169,7 +169,7 @@
+       }
+       final segments = Uri.parse(location).pathSegments;
+       final tag = segments.isEmpty ? '' : segments.last;
+-      // Tags like `v1.5.0-ohos.14054`: compare base version, then build.
++      // Tags like `v1.5.0-ohos.14055`: compare base version, then build.
+       final latest = RegExp(
+         r'^v?(\d+(?:\.\d+)+)(?:-ohos\.(\d+))?',
+       ).firstMatch(tag);
+diff --git a/test/whats_new/whats_new_gate_test.dart b/test/whats_new/whats_new_gate_test.dart
+--- a/test/whats_new/whats_new_gate_test.dart
++++ b/test/whats_new/whats_new_gate_test.dart
+@@ -1,6 +1,6 @@
+ // «Novedades de esta versión»: cuándo sale la ventana tras actualizar.
+ //
+-// La marca es versionName+versionCode (`1.5.0+14054`): cada build publicado
++// La marca es versionName+versionCode (`1.5.0+14055`): cada build publicado
+ // con novedades sale una vez tras actualizar, aunque comparta versionName.
+ import 'package:flutter_test/flutter_test.dart';
+ import 'package:hermes_android/core/whats_new/whats_new_entries.dart';
+diff --git a/test/whats_new/whats_new_app_launch_test.dart b/test/whats_new/whats_new_app_launch_test.dart
+--- a/test/whats_new/whats_new_app_launch_test.dart
++++ b/test/whats_new/whats_new_app_launch_test.dart
+@@ -63,7 +63,7 @@
+       appName: 'Console',
+       packageName: 'dev.xpetalab.hermes',
+       version: '1.5.0',
+-      buildNumber: '14054',
++      buildNumber: '14055',
+       buildSignature: '',
+     );
+     final secure = <String, String>{'api_key_$_connId': 'key'};
+@@ -175,7 +175,7 @@
+     var app = await pumpApp(tester, prefs: prefs);
+     expect(await pumpFor(tester, _page), isTrue);
+     expect(home, findsOneWidget, reason: 'Home sigue debajo');
+-    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14054');
++    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14055');
+     await tester.tap(find.byKey(const ValueKey('whats-new-done')));
+     for (var i = 0; i < 20; i++) {
+       await tester.pump(const Duration(milliseconds: 50));
+diff --git a/test/whats_new/whats_new_launcher_test.dart b/test/whats_new/whats_new_launcher_test.dart
+--- a/test/whats_new/whats_new_launcher_test.dart
++++ b/test/whats_new/whats_new_launcher_test.dart
+@@ -10,7 +10,7 @@
+ class _Harness {
+   _Harness(this.prefs, {String? Function()? version, int? Function()? build})
+     : _version = version ?? (() => '1.5.0'),
+-      _build = build ?? (() => 14054);
++      _build = build ?? (() => 14055);
+ 
+   final SharedPreferences prefs;
+   final String? Function() _version;
+@@ -64,8 +64,8 @@
+     await tester.pumpWidget(h.app());
+     h.launcher.start();
+     await _frames(tester);
+-    expect(h.shown, [whatsNewForBuild('1.5.0', 14054)]);
+-    expect(h.prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14054');
++    expect(h.shown, [whatsNewForBuild('1.5.0', 14055)]);
++    expect(h.prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14055');
+     h.launcher.start();
+     await _frames(tester);
+     expect(h.shown, hasLength(1));
+diff --git a/test/whats_new/whats_new_sheet_test.dart b/test/whats_new/whats_new_sheet_test.dart
+--- a/test/whats_new/whats_new_sheet_test.dart
++++ b/test/whats_new/whats_new_sheet_test.dart
+@@ -320,7 +320,7 @@
+     final prefs = await SharedPreferences.getInstance();
+     expect(prefs.getString(kWhatsNewSeenVersionKey), '1.4.4');
+     final gate = WhatsNewGate(prefs);
+-    expect(gate.due('1.5.0', build: 14054, upgraded: true), isNotNull,
++    expect(gate.due('1.5.0', build: 14055, upgraded: true), isNotNull,
+         reason: 'reabrir no cuenta como la vez tras actualizar');
+   });
+ }
+diff --git a/test/whats_new/whats_new_entries_test.dart b/test/whats_new/whats_new_entries_test.dart
+--- a/test/whats_new/whats_new_entries_test.dart
++++ b/test/whats_new/whats_new_entries_test.dart
+@@ -27,14 +27,14 @@
+     final ids = whatsNewReleases.map((r) => '${r.version}+${r.build}').toList();
+     expect(ids.toSet(), hasLength(ids.length));
+     expect(whatsNewReleases.first.version, '1.5.0');
+-    expect(whatsNewReleases.first.build, 14054);
++    expect(whatsNewReleases.first.build, 14055);
+     expect(whatsNewLatest, same(whatsNewReleases.first));
+-    expect(whatsNewForBuild('1.5.0', 14054), same(whatsNewReleases.first));
+-    expect(whatsNewForBuild('1.5.0', 14053), isNull);
++    expect(whatsNewForBuild('1.5.0', 14055), same(whatsNewReleases.first));
++    expect(whatsNewForBuild('1.5.0', 14054), isNull);
+   });
+ 
+-  test('1.5.0 build 14054: nuestros destacados y arreglos', () {
+-    final release = whatsNewForBuild('1.5.0', 14054)!;
++  test('1.5.0 build 14055: nuestros destacados y arreglos', () {
++    final release = whatsNewForBuild('1.5.0', 14055)!;
+     expect(release.highlights.length, 3);
+     expect(release.fixes.length, inInclusiveRange(1, 5));
+     final texts = [

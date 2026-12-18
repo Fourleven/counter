@@ -183,3 +183,14 @@
   upstream: 上游无通用注入上下文包封；memory/omh 上下文直接被删无芯片；移除错误卡后一行不留；压缩交接是橙色系统胶囊。
   drop_when: 上游按元数据区分注入上下文或提供同类中断/上下文控件时回退。
   conflict_risk: hook_context.dart、memory_context.dart、chat_screen.dart、active_chat_service.dart、lib/l10n/app_*.arb（9 个）、version 文件、hook_context_test / chat_content_entry_test / whats_new 测试
+- id: batch33-05-controls
+  file: 0027-batch33-05-controls.patch
+  why: >-
+    05 包（14055）：对话「中间情况」控件补全。
+    ① 中断提示加动作：错误卡「移除」后的一行提示加轻量 TextButton（账单/去登录/压缩上下文/重试，按 billing、authFailure、context_overflow、retryable 取用），按钮高 48。
+    ② 跨 agent 消息（Desktop `AgentMessageNote`）：role=user 的 `Message from X: …` / `[Message from agent 'X'] …` 不再当用户气泡，改居中灰字行 + 点开看正文（agent_message_notice.dart + _AgentMessageNoticeRow），长按复制原文。
+    ③ Steer 行清理（`steer_marker.dart`）：`[OUT-OF-BAND USER MESSAGE …]…[/OUT-OF-BAND USER MESSAGE]` 只显示人写的字，不显示运行时包封（normalizeTranscriptMessageForDisplay 对 display_kind=steer / 以标记开头的 user 行取内文）。
+    ④ l10n 9 语加 chatAgentMessageFrom / chatAgentMessageShow；版本 14055。
+  upstream: 上游把 OOB steer 包封原样显示在气泡里；跨 agent 消息没有专门样式；移除后的错误提示没有动作。后台进程完成已有 _ProcessNotificationRow（不用补）。
+  drop_when: 上游自带 OOB 清理、agent 消息事件行和中断动作后回退。
+  conflict_risk: chat_screen.dart、active_chat_service.dart、lib/l10n/app_*.arb（9 个）、version 文件、whats_new 测试；新增 agent_message_notice.dart / steer_marker.dart / test/agent_message_notice_test.dart
