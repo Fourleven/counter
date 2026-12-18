@@ -219,8 +219,9 @@ export class PortHomeWidgetPlugin implements FlutterPlugin, MethodCallHandler {
         break;
       }
       case 'updateWidget':
-        // 卡片本体还没建（单独一批），这里如实回成功，让 Dart 侧不报错。
+        // Dart 写完快照就来这一步：把最新快照推给桌面上每张卡片。
         hlog('home_widget updateWidget requested');
+        this.pushForms(ctx);
         result.success(null);
         break;
       case 'setAppGroupId':

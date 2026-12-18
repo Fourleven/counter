@@ -1,0 +1,319 @@
+diff --git a/lib/core/screens/app_settings_screen.dart b/lib/core/screens/app_settings_screen.dart
+index 0ee6685..70185af 100644
+--- a/lib/core/screens/app_settings_screen.dart
++++ b/lib/core/screens/app_settings_screen.dart
+@@ -22,6 +22,7 @@ import 'notification_settings_screen.dart';
+ import 'profiles_screen.dart';
+ import 'settings_screen.dart';
+ import 'ssh_screen.dart';
++import 'tsnet_probe_screen.dart';
+ import 'look_feel_screen.dart';
+ import 'tools_hub_screen.dart';
+ 
+@@ -281,6 +282,14 @@ List<HermesToolDestination> buildAppSettingsDestinations({
+       disabledReason: disabledReason(),
+       builder: (_) => SshScreen(connection: conn!),
+     ),
++    HermesToolDestination(
++      id: 'app-network',
++      group: groupConnection,
++      icon: HIcons.lan_outlined,
++      label: strings.cnxEmbeddedSettings,
++      subtitle: strings.cnxEmbeddedSettingsSub,
++      builder: (_) => const TsnetProbeScreen(),
++    ),
+     settingsSection(
+       id: 'security',
+       group: groupSecurity,
+diff --git a/lib/l10n/app_de.arb b/lib/l10n/app_de.arb
+index 970c886..f0eeeb7 100644
+--- a/lib/l10n/app_de.arb
++++ b/lib/l10n/app_de.arb
+@@ -1161,7 +1161,7 @@
+   "memOpenDraft": "Lokalen Entwurf öffnen",
+   "aboutScreenTitle": "Über",
+   "aboutReleaseStatus": "inoffizieller Client · Fourleven Studio",
+-  "aboutTagline": "Privater HarmonyOS-Remoteclient für selbst gehosteten Hermes Agent. Zugriff auf deinen Hermes über den eingebauten Knoten, Tailscale oder LAN – ohne Telemetrie von Fourleven Studio; externe Dienste sind immer optional.",
++  "aboutTagline": "Privater HarmonyOS-Remoteclient für selbst gehosteten Hermes Agent. Zugriff auf deinen Hermes über das App-Netzwerk, Tailscale oder LAN – ohne Telemetrie von Fourleven Studio; externe Dienste sind immer optional.",
+   "aboutLicensesTitle": "Open-Source-Lizenzen",
+   "aboutThirdParty": "In der App enthaltene Drittanbieterbibliotheken",
+   "aboutBaseProject": "Drittanbietercode",
+@@ -11503,7 +11503,7 @@
+   "whatsNewHeading": "Neu in Counter {version}",
+   "whatsNewIntro": "Die erste öffentliche Version von Counter 1.5.0, basierend auf Hermes Console 1.5.0.",
+   "whatsNewHowToTitle": "So geht’s",
+-  "whatsNewHowToBody": "Erstes Mal: auf Verbinden tippen und die Dashboard-URL deines Hermes eingeben — danach kannst du chatten, bestätigen und das Board ansehen. Ohne VPN den eingebauten Knoten unter Einstellungen → Verbindung nutzen.",
++  "whatsNewHowToBody": "Erstes Mal: auf Verbinden tippen und die Dashboard-URL deines Hermes eingeben — danach kannst du chatten, bestätigen und das Board ansehen. Ohne VPN das App-Netzwerk unter Einstellungen → Verbindung nutzen.",
+   "whatsNewTopicChat": "In dieser Version",
+   "whatsNewTopicConversations": "Unterhaltungen",
+   "whatsNewTopicChanges": "Änderungen und GitHub",
+@@ -11518,7 +11518,7 @@
+   "whatsNewCreditPr": "PR #{number}",
+   "whatsNewCreditIssue": "Issue #{number}",
+   "whatsNew150ChatFolderBranch": "Mitgelieferter Tailscale-Benutzerknoten und lokaler Proxy – erreiche deinen Hermes ohne System-VPN.",
+-  "whatsNew150ChatFolderBranchTitle": "Eingebauter Netzknoten",
++  "whatsNew150ChatFolderBranchTitle": "App-Netzwerk",
+   "whatsNew150ChatBetweenMessages": "2×2- und 2×4-Karten für Status / Status · Neu: du bist dran, arbeitet, keine Neuigkeiten; tippen öffnet den Chat.",
+   "whatsNew150ChatBetweenMessagesTitle": "Startbildschirm-Karten",
+   "whatsNew150ConversationsUnread": "Neues Counter-Zeichen, App-Icon und Startbildschirm; auch die Info-Seite hat eigene Texte.",
+diff --git a/lib/l10n/app_en.arb b/lib/l10n/app_en.arb
+index 9dfe146..083ee67 100644
+--- a/lib/l10n/app_en.arb
++++ b/lib/l10n/app_en.arb
+@@ -1491,7 +1491,7 @@
+   "memReadOnlyNote": "MEMORY.md and USER.md are edited on the server one entry at a time. The JSON backup saves this summary.",
+   "aboutScreenTitle": "About",
+   "aboutReleaseStatus": "unofficial client · Fourleven Studio",
+-  "aboutTagline": "Private, remote HarmonyOS client for self-hosted Hermes Agent. Reach your Hermes via the built-in node, Tailscale or LAN — with no Fourleven Studio telemetry, and external services always optional.",
++  "aboutTagline": "Private, remote HarmonyOS client for self-hosted Hermes Agent. Reach your Hermes via the app network, Tailscale or LAN — with no Fourleven Studio telemetry, and external services always optional.",
+   "aboutLicensesTitle": "Open source licenses",
+   "aboutThirdParty": "Third-party libraries bundled in the app",
+   "aboutBaseProject": "Third-party code",
+@@ -15018,7 +15018,7 @@
+   "whatsNewHeading": "What's new in Counter {version}",
+   "whatsNewIntro": "The first public release of Counter 1.5.0, based on Hermes Console 1.5.0.",
+   "whatsNewHowToTitle": "How to use it",
+-  "whatsNewHowToBody": "First time: tap Connect and enter your Hermes Dashboard URL — then chat, approve, and browse the board. To skip the VPN, use the in-app node under Settings → Connection.",
++  "whatsNewHowToBody": "First time: tap Connect and enter your Hermes Dashboard URL — then chat, approve, and browse the board. To skip the VPN, use App network under Settings → Connection.",
+   "whatsNewTopicChat": "In this release",
+   "whatsNewTopicConversations": "Conversations",
+   "whatsNewTopicChanges": "Changes and GitHub",
+@@ -15033,7 +15033,7 @@
+   "whatsNewCreditPr": "PR #{number}",
+   "whatsNewCreditIssue": "issue #{number}",
+   "whatsNew150ChatFolderBranch": "Bundled Tailscale userspace node and local proxy — reach your Hermes without turning on the system VPN.",
+-  "whatsNew150ChatFolderBranchTitle": "In-app network node",
++  "whatsNew150ChatFolderBranchTitle": "App network",
+   "whatsNew150ChatBetweenMessages": "2×2 and 2×4 Status / Status · New cards: needs you, working, idle; tap to open the chat.",
+   "whatsNew150ChatBetweenMessagesTitle": "Home-screen cards",
+   "whatsNew150ConversationsUnread": "New Counter mark, app icon and splash; the About page has our own copy too.",
+diff --git a/lib/l10n/app_es.arb b/lib/l10n/app_es.arb
+index 5fd8f6a..e15e531 100644
+--- a/lib/l10n/app_es.arb
++++ b/lib/l10n/app_es.arb
+@@ -1900,7 +1900,7 @@
+   "memOpenDraft": "Abrir borrador local",
+   "aboutScreenTitle": "Acerca de",
+   "aboutReleaseStatus": "cliente no oficial · Fourleven Studio",
+-  "aboutTagline": "Cliente HarmonyOS remoto y privado para Hermes Agent self-hosted. Accede a tu Hermes con el nodo integrado, Tailscale o LAN, sin telemetría de Fourleven Studio; los servicios externos siempre son opcionales.",
++  "aboutTagline": "Cliente HarmonyOS remoto y privado para Hermes Agent self-hosted. Accede a tu Hermes con la Red de la app, Tailscale o LAN, sin telemetría de Fourleven Studio; los servicios externos siempre son opcionales.",
+   "aboutLicensesTitle": "Licencias open source",
+   "aboutThirdParty": "Bibliotecas de terceros incluidas en la app",
+   "aboutBaseProject": "Código de terceros",
+@@ -20576,7 +20576,7 @@
+   "@whatsNewHowToTitle": {
+     "description": "Novedades: título del bloque bajo la introducción."
+   },
+-  "whatsNewHowToBody": "Primera vez: pulsa Conectar e introduce la URL del Dashboard de tu Hermes; después podrás chatear, aprobar y ver el tablero. Si no quieres VPN, usa el nodo integrado en Ajustes → Conexión.",
++  "whatsNewHowToBody": "Primera vez: pulsa Conectar e introduce la URL del Dashboard de tu Hermes; después podrás chatear, aprobar y ver el tablero. Si no quieres VPN, usa «Red de la app» en Ajustes → Conexión.",
+   "@whatsNewHowToBody": {
+     "description": "Novedades: el bloque «Cómo se usa». «crea un hilo» es lo que manda «Trabajar» (cmbWorkAskIssue) y el bot lo crea con work_create; «Hablar con» = agtTalkTo. Condiciones del CHANGELOG 1.5.0: plugin con modo personal sin publicar, sin agentes por Gateway SSH."
+   },
+@@ -20646,7 +20646,7 @@
+   "@whatsNew150ChatFolderBranch": {
+     "description": "Novedades 1.5.0 (Chat): una frase."
+   },
+-  "whatsNew150ChatFolderBranchTitle": "Nodo de red integrado",
++  "whatsNew150ChatFolderBranchTitle": "Red de la app",
+   "@whatsNew150ChatFolderBranchTitle": {
+     "description": "Novedades 1.5.0: título corto en negrita sobre whatsNew150ChatFolderBranch. Sin punto final."
+   },
+diff --git a/lib/l10n/app_fr.arb b/lib/l10n/app_fr.arb
+index 32351ef..b0bd9dd 100644
+--- a/lib/l10n/app_fr.arb
++++ b/lib/l10n/app_fr.arb
+@@ -1161,7 +1161,7 @@
+   "memOpenDraft": "Ouvrir le brouillon local",
+   "aboutScreenTitle": "À propos",
+   "aboutReleaseStatus": "client non officiel · Fourleven Studio",
+-  "aboutTagline": "Client HarmonyOS distant et privé pour Hermes Agent auto-hébergé. Accédez à ton Hermes via le nœud intégré, Tailscale ou le réseau local, sans télémétrie de Fourleven Studio ; les services externes restent toujours optionnels.",
++  "aboutTagline": "Client HarmonyOS distant et privé pour Hermes Agent auto-hébergé. Accédez à ton Hermes via le Réseau de l’app, Tailscale ou le réseau local, sans télémétrie de Fourleven Studio ; les services externes restent toujours optionnels.",
+   "aboutLicensesTitle": "Licences open source",
+   "aboutThirdParty": "Bibliothèques tierces incluses dans l’application",
+   "aboutBaseProject": "Code tiers",
+@@ -11503,7 +11503,7 @@
+   "whatsNewHeading": "Nouveautés de Counter {version}",
+   "whatsNewIntro": "Première version publique de Counter 1.5.0, basée sur Hermes Console 1.5.0.",
+   "whatsNewHowToTitle": "Comment s’en servir",
+-  "whatsNewHowToBody": "Première fois : appuyez sur Connecter et saisissez l’URL du Dashboard de votre Hermes — vous pourrez ensuite discuter, approuver et consulter le tableau. Sans VPN, utilisez le nœud intégré dans Paramètres → Connexion.",
++  "whatsNewHowToBody": "Première fois : appuyez sur Connecter et saisissez l’URL du Dashboard de votre Hermes — vous pourrez ensuite discuter, approuver et consulter le tableau. Sans VPN, utilisez « Réseau de l’app » dans Paramètres → Connexion.",
+   "whatsNewTopicChat": "Dans cette version",
+   "whatsNewTopicConversations": "Conversations",
+   "whatsNewTopicChanges": "Modifications et GitHub",
+@@ -11518,7 +11518,7 @@
+   "whatsNewCreditPr": "PR #{number}",
+   "whatsNewCreditIssue": "issue #{number}",
+   "whatsNew150ChatFolderBranch": "Nœud utilisateur Tailscale et proxy local fournis : atteignez votre Hermes sans activer le VPN système.",
+-  "whatsNew150ChatFolderBranchTitle": "Nœud réseau intégré",
++  "whatsNew150ChatFolderBranchTitle": "Réseau de l’app",
+   "whatsNew150ChatBetweenMessages": "Cartes 2×2 et 2×4 État / État · Nouveau : à vous, en cours, rien de neuf ; touchez pour ouvrir la discussion.",
+   "whatsNew150ChatBetweenMessagesTitle": "Cartes d'accueil",
+   "whatsNew150ConversationsUnread": "Nouveau signe Counter, icône et écran de démarrage ; la page À propos a aussi ses propres textes.",
+diff --git a/lib/l10n/app_it.arb b/lib/l10n/app_it.arb
+index 1317b91..91675eb 100644
+--- a/lib/l10n/app_it.arb
++++ b/lib/l10n/app_it.arb
+@@ -1161,7 +1161,7 @@
+   "memOpenDraft": "Apri bozza locale",
+   "aboutScreenTitle": "Informazioni",
+   "aboutReleaseStatus": "client non ufficiale · Fourleven Studio",
+-  "aboutTagline": "Client HarmonyOS remoto e privato per Hermes Agent self-hosted. Accedi al tuo Hermes tramite il nodo integrato, Tailscale o LAN, senza telemetria di Fourleven Studio; i servizi esterni sono sempre opzionali.",
++  "aboutTagline": "Client HarmonyOS remoto e privato per Hermes Agent self-hosted. Accedi al tuo Hermes tramite la Rete dell’app, Tailscale o LAN, senza telemetria di Fourleven Studio; i servizi esterni sono sempre opzionali.",
+   "aboutLicensesTitle": "Licenze open source",
+   "aboutThirdParty": "Librerie di terze parti incluse nell'app",
+   "aboutBaseProject": "Codice di terze parti",
+@@ -11503,7 +11503,7 @@
+   "whatsNewHeading": "Novità di Counter {version}",
+   "whatsNewIntro": "La prima versione pubblica di Counter 1.5.0, basata su Hermes Console 1.5.0.",
+   "whatsNewHowToTitle": "Come si usa",
+-  "whatsNewHowToBody": "Prima volta: tocca Connetti e inserisci l’URL del Dashboard del tuo Hermes — poi potrai chattare, approvare e vedere la bacheca. Per evitare la VPN, usa il nodo integrato in Impostazioni → Connessione.",
++  "whatsNewHowToBody": "Prima volta: tocca Connetti e inserisci l’URL del Dashboard del tuo Hermes — poi potrai chattare, approvare e vedere la bacheca. Per evitare la VPN, usa «Rete dell’app» in Impostazioni → Connessione.",
+   "whatsNewTopicChat": "In questa versione",
+   "whatsNewTopicConversations": "Conversazioni",
+   "whatsNewTopicChanges": "Modifiche e GitHub",
+@@ -11518,7 +11518,7 @@
+   "whatsNewCreditPr": "PR #{number}",
+   "whatsNewCreditIssue": "issue #{number}",
+   "whatsNew150ChatFolderBranch": "Nodo utente Tailscale e proxy locale inclusi: raggiungi il tuo Hermes senza attivare la VPN di sistema.",
+-  "whatsNew150ChatFolderBranchTitle": "Nodo di rete integrato",
++  "whatsNew150ChatFolderBranchTitle": "Rete dell’app",
+   "whatsNew150ChatBetweenMessages": "Card 2×2 e 2×4 Stato / Stato · Nuovo: tocca a te, al lavoro, nessuna novità; tocca per aprire la chat.",
+   "whatsNew150ChatBetweenMessagesTitle": "Card di avvio",
+   "whatsNew150ConversationsUnread": "Nuovo segno Counter, icona e splash; anche la pagina Informazioni ha i nostri testi.",
+diff --git a/lib/l10n/app_ja.arb b/lib/l10n/app_ja.arb
+index 7d63416..fb0afe2 100644
+--- a/lib/l10n/app_ja.arb
++++ b/lib/l10n/app_ja.arb
+@@ -1161,7 +1161,7 @@
+   "memOpenDraft": "ローカルの下書きを開く",
+   "aboutScreenTitle": "このアプリについて",
+   "aboutReleaseStatus": "非公式クライアント · Fourleven Studio",
+-  "aboutTagline": "セルフホスト Hermes Agent 用のプライベートな HarmonyOS リモートクライアント。内蔵ノード・Tailscale・LAN で Hermes にアクセスでき、Fourleven Studio へのテレメトリーはありません。外部サービスは常に任意です。",
++  "aboutTagline": "セルフホスト Hermes Agent 用のプライベートな HarmonyOS リモートクライアント。アプリネットワーク・Tailscale・LAN で Hermes にアクセスでき、Fourleven Studio へのテレメトリーはありません。外部サービスは常に任意です。",
+   "aboutLicensesTitle": "オープンソースライセンス",
+   "aboutThirdParty": "アプリに含まれるサードパーティのライブラリ",
+   "aboutBaseProject": "サードパーティのコード",
+@@ -11503,7 +11503,7 @@
+   "whatsNewHeading": "Counter {version} の新機能",
+   "whatsNewIntro": "Hermes Console 1.5.0 をベースにした Counter 1.5.0 の最初の公開版です。",
+   "whatsNewHowToTitle": "使い方",
+-  "whatsNewHowToBody": "初回は「接続」をタップして Hermes の Dashboard URL を入力すると、チャット・承認・ボードが使えます。VPN を使わない場合は「設定 → 接続」の内蔵ノードを使ってください。",
++  "whatsNewHowToBody": "初回は「接続」をタップして Hermes の Dashboard URL を入力すると、チャット・承認・ボードが使えます。VPN を使わない場合は「設定 → 接続」の「アプリネットワーク」を使ってください。",
+   "whatsNewTopicChat": "今回の更新",
+   "whatsNewTopicConversations": "会話",
+   "whatsNewTopicChanges": "変更と GitHub",
+@@ -11518,7 +11518,7 @@
+   "whatsNewCreditPr": "PR #{number}",
+   "whatsNewCreditIssue": "Issue #{number}",
+   "whatsNew150ChatFolderBranch": "Tailscale のユーザーノードとローカルプロキシを同梱。システム VPN をオンにせずに Hermes へ接続できます。",
+-  "whatsNew150ChatFolderBranchTitle": "内蔵ネットワークノード",
++  "whatsNew150ChatFolderBranchTitle": "アプリネットワーク",
+   "whatsNew150ChatBetweenMessages": "2×2・2×4 の「状態」「状態 · 新規」カード：要対応、作業中、新着なし。タップでチャットを開けます。",
+   "whatsNew150ChatBetweenMessagesTitle": "ホーム画面のカード",
+   "whatsNew150ConversationsUnread": "Counter の新しいマーク、アプリアイコン、スプラッシュ。情報ページの文章も独自のものにしました。",
+diff --git a/lib/l10n/app_ko.arb b/lib/l10n/app_ko.arb
+index 34348c2..02381d1 100644
+--- a/lib/l10n/app_ko.arb
++++ b/lib/l10n/app_ko.arb
+@@ -1161,7 +1161,7 @@
+   "memOpenDraft": "로컬 초안 열기",
+   "aboutScreenTitle": "정보",
+   "aboutReleaseStatus": "비공식 클라이언트 · Fourleven Studio",
+-  "aboutTagline": "자체 호스팅 Hermes Agent용 비공개 HarmonyOS 원격 클라이언트입니다. 내장 노드, Tailscale 또는 LAN으로 내 Hermes에 접근하며, Fourleven Studio의 텔레메트리는 없습니다. 외부 서비스는 항상 선택 사항입니다.",
++  "aboutTagline": "자체 호스팅 Hermes Agent용 비공개 HarmonyOS 원격 클라이언트입니다. 앱 네트워크, Tailscale 또는 LAN으로 내 Hermes에 접근하며, Fourleven Studio의 텔레메트리는 없습니다. 외부 서비스는 항상 선택 사항입니다.",
+   "aboutLicensesTitle": "오픈 소스 라이선스",
+   "aboutThirdParty": "앱에 포함된 타사 라이브러리",
+   "aboutBaseProject": "타사 코드",
+@@ -11503,7 +11503,7 @@
+   "whatsNewHeading": "Counter {version}의 새로운 기능",
+   "whatsNewIntro": "Hermes Console 1.5.0 기반의 Counter 1.5.0 첫 공개 버전입니다.",
+   "whatsNewHowToTitle": "사용 방법",
+-  "whatsNewHowToBody": "처음에는 ‘연결’을 눌러 Hermes Dashboard URL을 입력하면 채팅·승인·보드를 쓸 수 있습니다. VPN 없이 쓰려면 ‘설정 → 연결’의 내장 노드를 사용하세요.",
++  "whatsNewHowToBody": "처음에는 ‘연결’을 눌러 Hermes Dashboard URL을 입력하면 채팅·승인·보드를 쓸 수 있습니다. VPN 없이 쓰려면 ‘설정 → 연결’의 ‘앱 네트워크’를 사용하세요.",
+   "whatsNewTopicChat": "이번 업데이트",
+   "whatsNewTopicConversations": "대화",
+   "whatsNewTopicChanges": "변경 사항과 GitHub",
+@@ -11518,7 +11518,7 @@
+   "whatsNewCreditPr": "PR #{number}",
+   "whatsNewCreditIssue": "이슈 #{number}",
+   "whatsNew150ChatFolderBranch": "Tailscale 사용자 노드와 로컬 프록시를 내장해 시스템 VPN을 켜지 않고 Hermes에 연결합니다.",
+-  "whatsNew150ChatFolderBranchTitle": "내장 네트워크 노드",
++  "whatsNew150ChatFolderBranchTitle": "앱 네트워크",
+   "whatsNew150ChatBetweenMessages": "2×2·2×4 ‘상태’·‘상태 · 새 대화’ 카드: 확인 필요, 작업 중, 새 소식 없음. 탭해서 채팅을 엽니다.",
+   "whatsNew150ChatBetweenMessagesTitle": "홈 화면 카드",
+   "whatsNew150ConversationsUnread": "새 Counter 마크, 앱 아이콘, 시작 화면. 정보 페이지 문구도 자체 문구로 바꿨습니다.",
+diff --git a/lib/l10n/app_pt.arb b/lib/l10n/app_pt.arb
+index c456266..5d625c8 100644
+--- a/lib/l10n/app_pt.arb
++++ b/lib/l10n/app_pt.arb
+@@ -1633,7 +1633,7 @@
+   "memOpenDraft": "Abrir rascunho local",
+   "aboutScreenTitle": "Sobre",
+   "aboutReleaseStatus": "cliente não oficial · Fourleven Studio",
+-  "aboutTagline": "Cliente HarmonyOS remoto e privado para o Hermes Agent self-hosted. Acesse seu Hermes pelo nó integrado, Tailscale ou LAN, sem telemetria da Fourleven Studio; serviços externos são sempre opcionais.",
++  "aboutTagline": "Cliente HarmonyOS remoto e privado para o Hermes Agent self-hosted. Acesse seu Hermes pela Rede do app, Tailscale ou LAN, sem telemetria da Fourleven Studio; serviços externos são sempre opcionais.",
+   "aboutLicensesTitle": "Licenças open source",
+   "aboutThirdParty": "Bibliotecas de terceiros incluídas no app",
+   "aboutBaseProject": "Código de terceiros",
+@@ -16395,7 +16395,7 @@
+   "whatsNewHeading": "Novidades do Counter {version}",
+   "whatsNewIntro": "A primeira versão pública do Counter 1.5.0, baseada no Hermes Console 1.5.0.",
+   "whatsNewHowToTitle": "Como usar",
+-  "whatsNewHowToBody": "Primeira vez: toque em Conectar e informe a URL do Dashboard do seu Hermes — depois é só conversar, aprovar e ver o painel. Para evitar a VPN, use o nó integrado em Ajustes → Conexão.",
++  "whatsNewHowToBody": "Primeira vez: toque em Conectar e informe a URL do Dashboard do seu Hermes — depois é só conversar, aprovar e ver o painel. Para evitar a VPN, use «Rede do app» em Ajustes → Conexão.",
+   "whatsNewTopicChat": "Nesta versão",
+   "whatsNewTopicConversations": "Conversas",
+   "whatsNewTopicChanges": "Alterações e GitHub",
+@@ -16410,7 +16410,7 @@
+   "whatsNewCreditPr": "PR #{number}",
+   "whatsNewCreditIssue": "issue #{number}",
+   "whatsNew150ChatFolderBranch": "Nó de usuário Tailscale e proxy local incluídos: acesse seu Hermes sem ligar a VPN do sistema.",
+-  "whatsNew150ChatFolderBranchTitle": "Nó de rede integrado",
++  "whatsNew150ChatFolderBranchTitle": "Rede do app",
+   "whatsNew150ChatBetweenMessages": "Cartões 2×2 e 2×4 Status / Status · Novo: com você, trabalhando, sem novidades; toque para abrir a conversa.",
+   "whatsNew150ChatBetweenMessagesTitle": "Cartões da tela inicial",
+   "whatsNew150ConversationsUnread": "Novo símbolo do Counter, ícone e splash; a página Sobre também tem nossos textos.",
+diff --git a/lib/l10n/app_zh.arb b/lib/l10n/app_zh.arb
+index f9fea9c..b72339f 100644
+--- a/lib/l10n/app_zh.arb
++++ b/lib/l10n/app_zh.arb
+@@ -1161,7 +1161,7 @@
+   "memOpenDraft": "打开本地草稿",
+   "aboutScreenTitle": "关于",
+   "aboutReleaseStatus": "非官方客户端 · Fourleven Studio",
+-  "aboutTagline": "用于自托管 Hermes Agent 的私密远程 HarmonyOS 客户端。可以通过内置节点、Tailscale 或局域网访问你的 Hermes，不向 Fourleven Studio 发送遥测数据；外部服务始终可选。",
++  "aboutTagline": "用于自托管 Hermes Agent 的私密远程 HarmonyOS 客户端。可以通过应用入网、Tailscale 或局域网访问你的 Hermes，不向 Fourleven Studio 发送遥测数据；外部服务始终可选。",
+   "aboutLicensesTitle": "开源许可证",
+   "aboutThirdParty": "应用内包含的第三方库",
+   "aboutBaseProject": "第三方代码",
+@@ -11503,7 +11503,7 @@
+   "whatsNewHeading": "Counter {version} 新功能",
+   "whatsNewIntro": "Counter 1.5.0 的首个公开版本，基于 Hermes Console 1.5.0。",
+   "whatsNewHowToTitle": "如何使用",
+-  "whatsNewHowToBody": "第一次用：点「连接」填 Hermes 的 Dashboard 地址，连上就能聊天、审批、看板；不想开 VPN 就用「设置 → 连接」里的内置节点。",
++  "whatsNewHowToBody": "第一次用：点「连接」填 Hermes 的 Dashboard 地址，连上就能聊天、审批、看板；不想开 VPN 就用「设置 → 连接 → 应用入网」。",
+   "whatsNewTopicChat": "这次更新",
+   "whatsNewTopicConversations": "对话",
+   "whatsNewTopicChanges": "更改与 GitHub",
+@@ -11518,7 +11518,7 @@
+   "whatsNewCreditPr": "PR #{number}",
+   "whatsNewCreditIssue": "Issue #{number}",
+   "whatsNew150ChatFolderBranch": "自带 Tailscale 用户态节点和本地代理，不用开系统 VPN 就能连到你的 Hermes。",
+-  "whatsNew150ChatFolderBranchTitle": "应用内组网节点",
++  "whatsNew150ChatFolderBranchTitle": "应用入网",
+   "whatsNew150ChatBetweenMessages": "2×2 和 2×4 的「状态」「状态 · 创建」卡片：待你处理、工作中、暂无动态，点一下回到会话。",
+   "whatsNew150ChatBetweenMessagesTitle": "桌面服务卡片",
+   "whatsNew150ConversationsUnread": "新的 Counter 标识、应用图标和启动图；关于页也换成了自己的文案。",
+diff --git a/test/settings_sections_split_test.dart b/test/settings_sections_split_test.dart
+index df47146..c5213b7 100644
+--- a/test/settings_sections_split_test.dart
++++ b/test/settings_sections_split_test.dart
+@@ -441,7 +441,7 @@ void main() {
+       expect(_key('settings-security-info'), findsOneWidget);
+       expect(_key('settings-reactions'), findsNothing);
+ 
+-      await tester.tap(_key('tool-chat'));
++      await _tapRow(tester, 'chat');
+       await tester.pump(const Duration(milliseconds: 300));
+       expect(_key('settings-reactions'), findsOneWidget);
+       expect(_key('settings-security-info'), findsNothing);

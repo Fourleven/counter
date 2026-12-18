@@ -66,3 +66,12 @@
   upstream: 上游 1.5.0 的关于页、更新、导览、新功能文案指向 XPeta Lab / Google Play / 上游社区。
   drop_when: 上游提供可配置的品牌与更新来源时。
   conflict_risk: lib/core/screens/about_screen.dart、whats_new、l10n ARB
+
+- id: settings-node-widget-refresh
+  file: 0017-settings-node-widget-refresh.patch
+  why: >-
+    设置首页「连接」组补上「应用入网」入口；home_widget 的 updateWidget 一步接着把最新快照
+    推给桌面每张卡片（之前只回成功，卡片要等系统周期或进 App 才刷新）；术语回「应用入网」。
+  upstream: 上游的 App 设置首页没有应用入网入口；home_widget updateWidget 只对 Android 有效。
+  drop_when: 上游设置页直接包含该入口时。
+  conflict_risk: app_settings_screen.dart、l10n ARB、platform/ohos PortHomeWidgetPlugin.ets
