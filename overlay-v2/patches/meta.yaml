@@ -155,3 +155,13 @@
   upstream: 上游首登文案围绕 Nous Portal 与「安装码」；openAccountLinkPage 先试 inAppBrowserView 再 fallback。
   drop_when: 上游首登文案自带自定义方式或 url_launcher_ohos 修好 inAppBrowserView 可回退为原调用。
   conflict_risk: lib/l10n/app_*.arb（9 个）、connect_method_cards.dart、manual_connect_page.dart、account_link_screen.dart、test/support/onboarding_fakes.dart、onb_flow / connect_method_cards / onb4 三个测试
+- id: batch29-whatsnew-per-build
+  file: 0025-batch29-whatsnew-per-build.patch
+  why: >-
+    版本号跟上游（1.5.0）、Counter 构建号自增（versionCode 14050 → 14051）；「此版本的新功能」按 build 认：
+    prefs 存 `1.5.0+14051`，每个公开 build 写一条自己的要点（应用入网 / 首登重排 / 消息折叠 + 终端/选择器/外链三个修复），
+    gate 与 launcher 多读 PackageInfo.buildNumber。关于页「检查新版本」解析 `v1.5.0-ohos.<build>`：基础版本更大或同版本
+    下 build 更大算新版。九种语言的 9 个 whatsNew 键同步补齐。versionCode 14051。
+  upstream: 上游 whatsNew 按 versionName 只弹一次、条目抄上游 1.5.0 的 10 条亮点；检查更新只比前三段数字。
+  drop_when: 上游自带按 build 的 novedades 与带 build 号的更新检查后回退。
+  conflict_risk: whats_new_entries.dart、whats_new_gate.dart、whats_new_sheet.dart、about_screen.dart、lib/l10n/app_*.arb（9 个）、ohos/AppScope/app.json5、test/whats_new/*

@@ -1,0 +1,820 @@
+diff --git a/ohos/AppScope/app.json5 b/ohos/AppScope/app.json5
+--- a/ohos/AppScope/app.json5
++++ b/ohos/AppScope/app.json5
+@@ -2,7 +2,7 @@
+   "app": {
+     "bundleName": "com.fourleven.counter",
+     "vendor": "Fourleven Studio",
+-    "versionCode": 14050,
++    "versionCode": 14051,
+     "versionName": "1.5.0",
+     "icon": "$media:app_icon",
+     "label": "$string:app_name"
+diff --git a/lib/l10n/app_zh.arb b/lib/l10n/app_zh.arb
+--- a/lib/l10n/app_zh.arb
++++ b/lib/l10n/app_zh.arb
+@@ -11499,6 +11499,15 @@
+   "cmbRepoMrsN": "{count, plural, other{{count} 个合并请求}}",
+   "cmbRepoNoIssues": "没有议题",
+   "cmbForgeUnreachable": "无法连接此服务器的代理插件。",
++  "whatsNewAppNetworkTitle": "应用入网",
++  "whatsNewAppNetwork": "不用开系统 VPN，用内置节点加密直连 Hermes；不接管整台手机。",
++  "whatsNewFirstRunOrderTitle": "首登首页重排",
++  "whatsNewFirstRunOrder": "推荐的应用入网排第一；扫码或粘贴配对链接、手动填写 Dashboard 随后，Nous Portal 挪到最后。",
++  "whatsNewReadableMessagesTitle": "消息更好读",
++  "whatsNewReadableMessages": "超过十行的消息先收起，点一下就展开；人设、技能钩子内容收成小标签，不占对话正文。",
++  "whatsNewFixTerminalCrash": "打开终端不再因读取字体大小而崩溃。",
++  "whatsNewFixRoutePicker": "「路由方式」等选择器改用统一浮层，样式和设置页一致。",
++  "whatsNewFixExternalLinks": "打开 Nous Portal 等外部链接改用系统浏览器，不再白屏。",
+   "whatsNewTitle": "此版本的新功能",
+   "whatsNewHeading": "Counter {version} 新功能",
+   "whatsNewIntro": "Counter 1.5.0 的首个公开版本，基于 Hermes Console 1.5.0。",
+diff --git a/lib/l10n/app_en.arb b/lib/l10n/app_en.arb
+--- a/lib/l10n/app_en.arb
++++ b/lib/l10n/app_en.arb
+@@ -15014,6 +15014,15 @@
+   "cmbRepoMrsN": "{count, plural, =1{1 merge request} other{{count} merge requests}}",
+   "cmbRepoNoIssues": "no issues",
+   "cmbForgeUnreachable": "Couldn't reach this server's agents plugin.",
++  "whatsNewAppNetworkTitle": "App network",
++  "whatsNewAppNetwork": "No system VPN needed: the built-in node reaches Hermes over an encrypted link, and the phone stays yours.",
++  "whatsNewFirstRunOrderTitle": "First-run reordered",
++  "whatsNewFirstRunOrder": "App network is recommended and comes first; QR or pairing link, then Dashboard, with Nous Portal last.",
++  "whatsNewReadableMessagesTitle": "Easier-to-read messages",
++  "whatsNewReadableMessages": "Messages longer than ten lines fold and expand with a tap; persona and skill hook blocks become small tags.",
++  "whatsNewFixTerminalCrash": "Opening the terminal no longer crashes when reading the font size.",
++  "whatsNewFixRoutePicker": "The “Route mode” picker now uses the same overlay as the rest of Settings.",
++  "whatsNewFixExternalLinks": "Nous Portal and other external links now open in the system browser instead of a blank page.",
+   "whatsNewTitle": "What's new in this version",
+   "whatsNewHeading": "What's new in Counter {version}",
+   "whatsNewIntro": "The first public release of Counter 1.5.0, based on Hermes Console 1.5.0.",
+diff --git a/lib/l10n/app_es.arb b/lib/l10n/app_es.arb
+--- a/lib/l10n/app_es.arb
++++ b/lib/l10n/app_es.arb
+@@ -20555,6 +20555,15 @@
+   "@cmbForgeUnreachable": {
+     "description": "Cambios del chat (m1474): the agents plugin did not answer; shown with Retry."
+   },
++  "whatsNewAppNetworkTitle": "Red de la app",
++  "whatsNewAppNetwork": "Sin VPN del sistema: el nodo integrado llega a Hermes por un enlace cifrado y no se adueña del móvil.",
++  "whatsNewFirstRunOrderTitle": "Inicio renovado",
++  "whatsNewFirstRunOrder": "La red de la app queda primera y recomendada; escaneo o enlace de emparejamiento, luego Dashboard, y Nous Portal al final.",
++  "whatsNewReadableMessagesTitle": "Mensajes más fáciles de leer",
++  "whatsNewReadableMessages": "Los mensajes largos se pliegan a diez líneas y se abren con un toque; los bloques de persona y habilidades pasan a etiquetas.",
++  "whatsNewFixTerminalCrash": "Abrir la terminal ya no falla al leer el tamaño de letra.",
++  "whatsNewFixRoutePicker": "El selector de «Modo de ruta» usa el mismo panel que el resto de Ajustes.",
++  "whatsNewFixExternalLinks": "Los enlaces a Nous Portal y otros ya abren en el navegador del sistema, sin pantalla en blanco.",
+   "whatsNewTitle": "Novedades de esta versión",
+   "@whatsNewTitle": {
+     "description": "Novedades: título de la ventana y de su fila en Acerca de."
+diff --git a/lib/l10n/app_de.arb b/lib/l10n/app_de.arb
+--- a/lib/l10n/app_de.arb
++++ b/lib/l10n/app_de.arb
+@@ -11499,6 +11499,15 @@
+   "cmbRepoMrsN": "{count, plural, =1{1 Merge Request} other{{count} Merge Requests}}",
+   "cmbRepoNoIssues": "keine Issues",
+   "cmbForgeUnreachable": "Das Agenten-Plugin dieses Servers ist nicht erreichbar.",
++  "whatsNewAppNetworkTitle": "App-Netzwerk",
++  "whatsNewAppNetwork": "Kein System-VPN nötig: Der eingebaute Knoten erreicht Hermes verschlüsselt und übernimmt das Handy nicht.",
++  "whatsNewFirstRunOrderTitle": "Startseite neu geordnet",
++  "whatsNewFirstRunOrder": "App-Netzwerk steht empfohlen vorn; QR oder Kopplungslink, dann Dashboard, Nous Portal zuletzt.",
++  "whatsNewReadableMessagesTitle": "Leichter lesbare Nachrichten",
++  "whatsNewReadableMessages": "Lange Nachrichten werden auf zehn Zeilen gefaltet und per Tipp geöffnet; Persona- und Skill-Hooks werden kompakte Tags.",
++  "whatsNewFixTerminalCrash": "Das Terminal öffnet nicht mehr mit einem Absturz beim Lesen der Schriftgröße.",
++  "whatsNewFixRoutePicker": "Die Auswahl „Routenmodus“ nutzt jetzt dasselbe Overlay wie die übrigen Einstellungen.",
++  "whatsNewFixExternalLinks": "Nous Portal und andere externe Links öffnen im Systembrowser statt auf einer weißen Seite.",
+   "whatsNewTitle": "Neu in dieser Version",
+   "whatsNewHeading": "Neu in Counter {version}",
+   "whatsNewIntro": "Die erste öffentliche Version von Counter 1.5.0, basierend auf Hermes Console 1.5.0.",
+diff --git a/lib/l10n/app_fr.arb b/lib/l10n/app_fr.arb
+--- a/lib/l10n/app_fr.arb
++++ b/lib/l10n/app_fr.arb
+@@ -11499,6 +11499,15 @@
+   "cmbRepoMrsN": "{count, plural, =1{1 merge request} other{{count} merge requests}}",
+   "cmbRepoNoIssues": "aucune issue",
+   "cmbForgeUnreachable": "Impossible de joindre le plugin d’agents de ce serveur.",
++  "whatsNewAppNetworkTitle": "Réseau de l’app",
++  "whatsNewAppNetwork": "Pas de VPN système : le nœud intégré joint Hermes en chiffré et ne prend pas la main sur le téléphone.",
++  "whatsNewFirstRunOrderTitle": "Accueil réorganisé",
++  "whatsNewFirstRunOrder": "Le réseau de l’app arrive en tête et recommandé ; scan ou lien d’appairage, puis Dashboard, Nous Portal en dernier.",
++  "whatsNewReadableMessagesTitle": "Messages plus lisibles",
++  "whatsNewReadableMessages": "Les messages longs se replient à dix lignes et s’ouvrent d’un tap ; les blocs persona et compétences deviennent des étiquettes.",
++  "whatsNewFixTerminalCrash": "Ouvrir le terminal ne plante plus à la lecture de la taille de police.",
++  "whatsNewFixRoutePicker": "Le sélecteur « Mode de route » utilise le même panneau que le reste des Réglages.",
++  "whatsNewFixExternalLinks": "Les liens Nous Portal et les autres liens externes s’ouvrent dans le navigateur système, sans page blanche.",
+   "whatsNewTitle": "Nouveautés de cette version",
+   "whatsNewHeading": "Nouveautés de Counter {version}",
+   "whatsNewIntro": "Première version publique de Counter 1.5.0, basée sur Hermes Console 1.5.0.",
+diff --git a/lib/l10n/app_it.arb b/lib/l10n/app_it.arb
+--- a/lib/l10n/app_it.arb
++++ b/lib/l10n/app_it.arb
+@@ -11499,6 +11499,15 @@
+   "cmbRepoMrsN": "{count, plural, =1{1 merge request} other{{count} merge request}}",
+   "cmbRepoNoIssues": "nessuna issue",
+   "cmbForgeUnreachable": "Impossibile raggiungere il plugin degli agenti di questo server.",
++  "whatsNewAppNetworkTitle": "Rete dell’app",
++  "whatsNewAppNetwork": "Niente VPN di sistema: il nodo integrato raggiunge Hermes in cifrato e non prende il controllo del telefono.",
++  "whatsNewFirstRunOrderTitle": "Schermata iniziale riordinata",
++  "whatsNewFirstRunOrder": "La rete dell’app viene prima e consigliata; scansione o link di abbinamento, poi Dashboard, Nous Portal per ultimo.",
++  "whatsNewReadableMessagesTitle": "Messaggi più leggibili",
++  "whatsNewReadableMessages": "I messaggi lunghi si ripiegano a dieci righe e si aprono con un tocco; i blocchi persona e skill diventano etichette.",
++  "whatsNewFixTerminalCrash": "Aprire il terminale non va più in crash leggendo la dimensione del carattere.",
++  "whatsNewFixRoutePicker": "Il selettore «Modalità di instradamento» usa lo stesso pannello del resto delle Impostazioni.",
++  "whatsNewFixExternalLinks": "I link a Nous Portal e gli altri link esterni si aprono nel browser di sistema, senza schermata bianca.",
+   "whatsNewTitle": "Novità di questa versione",
+   "whatsNewHeading": "Novità di Counter {version}",
+   "whatsNewIntro": "La prima versione pubblica di Counter 1.5.0, basata su Hermes Console 1.5.0.",
+diff --git a/lib/l10n/app_ja.arb b/lib/l10n/app_ja.arb
+--- a/lib/l10n/app_ja.arb
++++ b/lib/l10n/app_ja.arb
+@@ -11499,6 +11499,15 @@
+   "cmbRepoMrsN": "{count, plural, other{マージリクエスト {count} 件}}",
+   "cmbRepoNoIssues": "Issue なし",
+   "cmbForgeUnreachable": "このサーバーのエージェントプラグインに接続できませんでした。",
++  "whatsNewAppNetworkTitle": "アプリネットワーク",
++  "whatsNewAppNetwork": "システム VPN 不要。内蔵ノードが暗号化して Hermes とつながり、端末を乗っ取りません。",
++  "whatsNewFirstRunOrderTitle": "初回画面を並べ替え",
++  "whatsNewFirstRunOrder": "アプリネットワークを先頭でおすすめに。QR かペアリングリンク、次に Dashboard、Nous Portal は最後です。",
++  "whatsNewReadableMessagesTitle": "メッセージが読みやすく",
++  "whatsNewReadableMessages": "長いメッセージは 10 行に折りたたみ、タップで展開。ペルソナやスキルのフックは小さなタグになります。",
++  "whatsNewFixTerminalCrash": "ターミナルを開くとき、文字サイズの読み込みで落ちなくなりました。",
++  "whatsNewFixRoutePicker": "「ルート方式」の選択は、設定と同じ共通パネルになりました。",
++  "whatsNewFixExternalLinks": "Nous Portal などの外部リンクは、白画面ではなくシステムブラウザで開きます。",
+   "whatsNewTitle": "このバージョンの新機能",
+   "whatsNewHeading": "Counter {version} の新機能",
+   "whatsNewIntro": "Hermes Console 1.5.0 をベースにした Counter 1.5.0 の最初の公開版です。",
+diff --git a/lib/l10n/app_ko.arb b/lib/l10n/app_ko.arb
+--- a/lib/l10n/app_ko.arb
++++ b/lib/l10n/app_ko.arb
+@@ -11499,6 +11499,15 @@
+   "cmbRepoMrsN": "{count, plural, other{머지 리퀘스트 {count}개}}",
+   "cmbRepoNoIssues": "이슈 없음",
+   "cmbForgeUnreachable": "이 서버의 에이전트 플러그인에 연결할 수 없습니다.",
++  "whatsNewAppNetworkTitle": "앱 네트워크",
++  "whatsNewAppNetwork": "시스템 VPN 없이 내장 노드가 암호화로 Hermes에 연결하며, 휴대폰을 장악하지 않습니다.",
++  "whatsNewFirstRunOrderTitle": "첫 화면 순서 변경",
++  "whatsNewFirstRunOrder": "앱 네트워크를 맨 앞에 추천으로; QR 또는 페어링 링크, 그다음 Dashboard, Nous Portal은 마지막입니다.",
++  "whatsNewReadableMessagesTitle": "메시지 읽기 편하게",
++  "whatsNewReadableMessages": "긴 메시지는 10줄로 접히고 탭하면 펼쳐집니다. 페르소나와 스킬 훅은 작은 태그가 됩니다.",
++  "whatsNewFixTerminalCrash": "터미널을 열 때 글꼴 크기를 읽다가 더 이상 죽지 않습니다.",
++  "whatsNewFixRoutePicker": "'라우팅 방식' 선택기가 설정의 다른 항목과 같은 공통 패널을 씁니다.",
++  "whatsNewFixExternalLinks": "Nous Portal 등 외부 링크가 빈 화면 대신 시스템 브라우저로 열립니다.",
+   "whatsNewTitle": "이번 버전의 새로운 기능",
+   "whatsNewHeading": "Counter {version}의 새로운 기능",
+   "whatsNewIntro": "Hermes Console 1.5.0 기반의 Counter 1.5.0 첫 공개 버전입니다.",
+diff --git a/lib/l10n/app_pt.arb b/lib/l10n/app_pt.arb
+--- a/lib/l10n/app_pt.arb
++++ b/lib/l10n/app_pt.arb
+@@ -16391,6 +16391,15 @@
+   "cmbRepoMrsN": "{count, plural, =1{1 merge request} other{{count} merge requests}}",
+   "cmbRepoNoIssues": "sem issues",
+   "cmbForgeUnreachable": "Não foi possível ligar ao plugin de agentes deste servidor.",
++  "whatsNewAppNetworkTitle": "Rede do app",
++  "whatsNewAppNetwork": "Sem VPN do sistema: o nó integrado chega ao Hermes por ligação cifrada e não toma conta do telemóvel.",
++  "whatsNewFirstRunOrderTitle": "Ecrã inicial reorganizado",
++  "whatsNewFirstRunOrder": "A rede do app vem primeiro e recomendada; digitalizar ou colar link, depois Dashboard, e Nous Portal no fim.",
++  "whatsNewReadableMessagesTitle": "Mensagens mais fáceis de ler",
++  "whatsNewReadableMessages": "Mensagens longas ficam em dez linhas e abrem com um toque; blocos de persona e skills passam a etiquetas.",
++  "whatsNewFixTerminalCrash": "Abrir o terminal já não falha ao ler o tamanho da letra.",
++  "whatsNewFixRoutePicker": "O seletor «Modo de rota» usa o mesmo painel do resto das Definições.",
++  "whatsNewFixExternalLinks": "Links do Nous Portal e outros abrem no navegador do sistema, sem ecrã em branco.",
+   "whatsNewTitle": "Novidades desta versão",
+   "whatsNewHeading": "Novidades do Counter {version}",
+   "whatsNewIntro": "A primeira versão pública do Counter 1.5.0, baseada no Hermes Console 1.5.0.",
+diff --git a/lib/core/whats_new/whats_new_entries.dart b/lib/core/whats_new/whats_new_entries.dart
+--- a/lib/core/whats_new/whats_new_entries.dart
++++ b/lib/core/whats_new/whats_new_entries.dart
+@@ -78,6 +78,16 @@
+   creditNotificationPreview,
+   creditNavigationBar,
+   creditCronRoom,
++  // 1.5.0 build 14051, notas propias de Counter.
++  appNetworkTitle,
++  appNetwork,
++  firstRunOrderTitle,
++  firstRunOrder,
++  readableMessagesTitle,
++  readableMessages,
++  fixTerminalCrash,
++  fixRoutePicker,
++  fixExternalLinks,
+ }
+ 
+ /// Una novedad: título corto en negrita y, debajo, una frase que dice para
+@@ -127,13 +137,18 @@
+ class WhatsNewRelease {
+   const WhatsNewRelease({
+     required this.version,
++    required this.build,
+     required this.highlights,
+     required this.fixes,
+     required this.credits,
+   });
+ 
+-  /// versionName, sin build ni sufijo de QA.
++  /// versionName base, sin build ni sufijo de QA (`1.5.0`).
+   final String version;
++
++  /// versionCode de Counter que publica estas notas (`14051`).
++  final int build;
++
+   final List<WhatsNewHighlight> highlights;
+   final List<WhatsNewText> fixes;
+ 
+@@ -146,37 +161,32 @@
+   ];
+ }
+ 
+-/// Una entrada por versión, la más nueva primero.
++/// Una entrada por build publicado, la más nueva primero.
+ const whatsNewReleases = <WhatsNewRelease>[
+   WhatsNewRelease(
+     version: '1.5.0',
++    build: 14051,
+     highlights: [
+       WhatsNewHighlight(
+         WhatsNewTopic.chat,
+-        title: WhatsNewText.chatFolderBranchTitle,
+-        text: WhatsNewText.chatFolderBranch,
++        title: WhatsNewText.readableMessagesTitle,
++        text: WhatsNewText.readableMessages,
+       ),
+       WhatsNewHighlight(
+-        WhatsNewTopic.chat,
+-        title: WhatsNewText.chatBetweenMessagesTitle,
+-        text: WhatsNewText.chatBetweenMessages,
++        WhatsNewTopic.look,
++        title: WhatsNewText.firstRunOrderTitle,
++        text: WhatsNewText.firstRunOrder,
+       ),
+       WhatsNewHighlight(
+-        WhatsNewTopic.chat,
+-        title: WhatsNewText.conversationsUnreadTitle,
+-        text: WhatsNewText.conversationsUnread,
+-      ),
+-      WhatsNewHighlight(
+-        WhatsNewTopic.chat,
+-        title: WhatsNewText.changesLastTurnTitle,
+-        text: WhatsNewText.changesLastTurn,
++        WhatsNewTopic.settings,
++        title: WhatsNewText.appNetworkTitle,
++        text: WhatsNewText.appNetwork,
+       ),
+     ],
+     fixes: [
+-      WhatsNewText.fixSignInAgain,
+-      WhatsNewText.fixLongCut,
+-      WhatsNewText.fixReadingStays,
+-      WhatsNewText.fixLockScreenPrivacy,
++      WhatsNewText.fixTerminalCrash,
++      WhatsNewText.fixRoutePicker,
++      WhatsNewText.fixExternalLinks,
+     ],
+     credits: [],
+   ),
+@@ -189,7 +199,16 @@
+ String whatsNewVersionKey(String versionName) =>
+     versionName.trim().split(RegExp('[-+]')).first;
+ 
+-/// Las novedades de [versionName], si las hay.
++/// Las novedades de [versionName] para un [build] concreto, si las hay.
++WhatsNewRelease? whatsNewForBuild(String versionName, int build) {
++  final key = whatsNewVersionKey(versionName);
++  for (final release in whatsNewReleases) {
++    if (release.version == key && release.build == build) return release;
++  }
++  return null;
++}
++
++/// Las novedades de [versionName], la última publicada para esa base.
+ WhatsNewRelease? whatsNewForVersion(String versionName) {
+   final key = whatsNewVersionKey(versionName);
+   for (final release in whatsNewReleases) {
+diff --git a/lib/core/whats_new/whats_new_sheet.dart b/lib/core/whats_new/whats_new_sheet.dart
+--- a/lib/core/whats_new/whats_new_sheet.dart
++++ b/lib/core/whats_new/whats_new_sheet.dart
+@@ -362,6 +362,8 @@
+   WhatsNewText.notificationsWholeMessage => HIcons.notifications_none,
+   WhatsNewText.lookNavigationBar => HIcons.palette_outlined,
+   WhatsNewText.settingsGatewaySsh => HIcons.terminal_outlined,
++  WhatsNewText.appNetwork => HIcons.lan_outlined,
++  WhatsNewText.firstRunOrder => HIcons.dashboard_outlined,
+   _ => HIcons.chat_bubble_outline,
+ };
+ 
+@@ -412,4 +414,13 @@
+   WhatsNewText.creditNotificationPreview => s.whatsNewCreditNotificationPreview,
+   WhatsNewText.creditNavigationBar => s.whatsNewCreditNavigationBar,
+   WhatsNewText.creditCronRoom => s.whatsNewCreditCronRoom,
++  WhatsNewText.appNetworkTitle => s.whatsNewAppNetworkTitle,
++  WhatsNewText.appNetwork => s.whatsNewAppNetwork,
++  WhatsNewText.firstRunOrderTitle => s.whatsNewFirstRunOrderTitle,
++  WhatsNewText.firstRunOrder => s.whatsNewFirstRunOrder,
++  WhatsNewText.readableMessagesTitle => s.whatsNewReadableMessagesTitle,
++  WhatsNewText.readableMessages => s.whatsNewReadableMessages,
++  WhatsNewText.fixTerminalCrash => s.whatsNewFixTerminalCrash,
++  WhatsNewText.fixRoutePicker => s.whatsNewFixRoutePicker,
++  WhatsNewText.fixExternalLinks => s.whatsNewFixExternalLinks,
+ };
+diff --git a/lib/core/whats_new/whats_new_gate.dart b/lib/core/whats_new/whats_new_gate.dart
+--- a/lib/core/whats_new/whats_new_gate.dart
++++ b/lib/core/whats_new/whats_new_gate.dart
+@@ -7,17 +7,21 @@
+ import 'whats_new_entries.dart';
+ import 'whats_new_sheet.dart';
+ 
+-/// versionName (sin build) de la última vez que salió la ventana, o de la
+-/// instalación nueva que no la enseñó.
++/// versionName+versionCode (`1.5.0+14051`) de la última vez que salió la
++/// ventana, o de la instalación nueva que no la enseñó.
+ const kWhatsNewSeenVersionKey = 'whats_new_seen_version';
+ 
++/// Identidad de una entrega de novedades: versión base y build.
++String whatsNewReleaseKey(String versionName, int build) =>
++    '${whatsNewVersionKey(versionName)}+$build';
++
+ /// Decide si toca enseñar «Novedades de esta versión».
+ ///
+-/// * La clave es el versionName: otra build de QA con el mismo versionName
+-///   no la repite.
++/// * La marca es build a build: cada build publicado con novedades sale una
++///   vez tras actualizar, aunque comparta versionName con el anterior.
+ /// * Instalación nueva (sin marca y sin la intro hecha al arrancar): no sale,
+-///   solo se guarda la versión.
+-/// * Sin marca pero con la intro hecha: quien llega desde 1.4.x o antes,
++///   solo se guarda la marca.
++/// * Sin marca pero con la intro hecha: quien llega desde una versión anterior,
+ ///   cuando la marca no existía. Sale.
+ /// * Un solo disparo por proceso aunque la app arranque dos veces seguidas:
+ ///   quien la enseña la reclama ([markShown]) antes de escribir la marca.
+@@ -33,26 +37,33 @@
+   @visibleForTesting
+   static void resetForTesting() => _claimed = false;
+ 
+-  /// Lo que toca enseñar para [versionName], o null.
++  /// Lo que toca enseñar para [versionName] y [build], o null.
+   ///
+   /// [upgraded]: la intro ya estaba hecha al arrancar este proceso (se lee
+   /// antes de que la intro de una instalación nueva la marque).
+   ///
+-  /// Solo escribe cuando no habrá ventana para esta versión (instalación
+-  /// nueva, versión sin novedades), para que la próxima actualización sí la
+-  /// tenga. Mirar no marca: marca quien la enseña.
+-  WhatsNewRelease? due(String versionName, {required bool upgraded}) {
++  /// Solo escribe cuando no habrá ventana para este build (instalación nueva,
++  /// build sin novedades), para que la próxima actualización sí la tenga.
++  /// Mirar no marca: marca quien la enseña.
++  WhatsNewRelease? due(
++    String versionName, {
++    required int build,
++    required bool upgraded,
++  }) {
+     if (_claimed) return null;
+     final version = whatsNewVersionKey(versionName);
+     if (version.isEmpty) return null;
++    final id = whatsNewReleaseKey(versionName, build);
+     final seen = _prefs.getString(kWhatsNewSeenVersionKey);
+-    if (seen == version) return null;
++    if (seen == id) return null;
+     WhatsNewRelease? release;
+     for (final candidate in _releases) {
+-      if (candidate.version == version) release = candidate;
++      if (candidate.version == version && candidate.build == build) {
++        release = candidate;
++      }
+     }
+     if (release == null || (seen == null && !upgraded)) {
+-      unawaited(_prefs.setString(kWhatsNewSeenVersionKey, version));
++      unawaited(_prefs.setString(kWhatsNewSeenVersionKey, id));
+       return null;
+     }
+     return release;
+@@ -60,11 +71,11 @@
+ 
+   /// La reclama para este proceso y guarda la marca. Se llama al enseñarla,
+   /// no al cerrarla: si la app muere con la ventana abierta, no vuelve.
+-  Future<void> markShown(String versionName) {
++  Future<void> markShown(String versionName, int build) {
+     _claimed = true;
+     return _prefs.setString(
+       kWhatsNewSeenVersionKey,
+-      whatsNewVersionKey(versionName),
++      whatsNewReleaseKey(versionName, build),
+     );
+   }
+ }
+@@ -92,9 +103,11 @@
+     required this.busy,
+     this.retryOn,
+     Future<String> Function()? versionName,
++    Future<int> Function()? buildNumber,
+     WhatsNewPresenter? present,
+   }) : _gate = WhatsNewGate(prefs),
+        _versionName = versionName ?? _platformVersionName,
++       _buildNumber = buildNumber ?? _platformBuildNumber,
+        _present = present ?? _showRelease;
+ 
+   final bool upgraded;
+@@ -104,11 +117,15 @@
+ 
+   final WhatsNewGate _gate;
+   final Future<String> Function() _versionName;
++  final Future<int> Function() _buildNumber;
+   final WhatsNewPresenter _present;
+ 
+   static Future<String> _platformVersionName() async =>
+       (await PackageInfo.fromPlatform()).version;
+ 
++  static Future<int> _platformBuildNumber() async =>
++      int.tryParse((await PackageInfo.fromPlatform()).buildNumber) ?? 0;
++
+   static Future<void> _showRelease(
+     BuildContext context,
+     WhatsNewRelease release,
+@@ -119,6 +136,7 @@
+   bool _scheduled = false;
+   bool _finished = false;
+   String? _version;
++  int? _build;
+ 
+   /// Empieza a mirar cuando acabe [after] (el destino de arranque: un chat
+   /// recordado gana y la ventana espera a volver a la raíz); más llamadas
+@@ -138,6 +156,7 @@
+     if (_finished) return;
+     try {
+       _version = await _versionName();
++      _build = await _buildNumber();
+     } catch (e) {
+       // Sin versión no hay nada que comparar: no se enseña ni se marca.
+       debugPrint('[whats-new] sin versión: $e');
+@@ -151,7 +170,8 @@
+     _scheduled = false;
+     final version = _version;
+     if (_finished || version == null) return;
+-    final release = _gate.due(version, upgraded: upgraded);
++    final build = _build ?? 0;
++    final release = _gate.due(version, build: build, upgraded: upgraded);
+     if (release == null) return _finish();
+     final navigator = navigatorKey.currentState;
+     if (navigator == null ||
+@@ -162,7 +182,7 @@
+       return _listen();
+     }
+     _finish();
+-    unawaited(_gate.markShown(version));
++    unawaited(_gate.markShown(version, build));
+     unawaited(_present(navigator.context, release));
+   }
+ 
+diff --git a/lib/core/screens/about_screen.dart b/lib/core/screens/about_screen.dart
+--- a/lib/core/screens/about_screen.dart
++++ b/lib/core/screens/about_screen.dart
+@@ -169,12 +169,22 @@
+       }
+       final segments = Uri.parse(location).pathSegments;
+       final tag = segments.isEmpty ? '' : segments.last;
+-      final m = RegExp(r'\d+\.\d+\.\d+').firstMatch(tag);
+-      final latest = m?.group(0) ?? tag;
+-      final current = _version.split('+').first.split('-').first;
+-      status = (latest.isNotEmpty && latest != current)
+-          ? s.aboutCheckNewVersion(tag)
+-          : s.setStatusUpToDate;
++      // Tags like `v1.5.0-ohos.14051`: compare base version, then build.
++      final latest = RegExp(
++        r'^v?(\d+(?:\.\d+)+)(?:-ohos\.(\d+))?',
++      ).firstMatch(tag);
++      final latestBase = latest?.group(1) ?? '';
++      final latestBuild = int.tryParse(latest?.group(2) ?? '') ?? 0;
++      final parts = _version.split('+');
++      final currentBase = parts.first.split('-').first;
++      final currentBuild = parts.length > 1
++          ? int.tryParse(parts[1]) ?? 0
++          : 0;
++      final byBase = _compareAppVersions(latestBase, currentBase);
++      final newer =
++          latestBase.isNotEmpty &&
++          (byBase > 0 || (byBase == 0 && latestBuild > currentBuild));
++      status = newer ? s.aboutCheckNewVersion(tag) : s.setStatusUpToDate;
+     } catch (_) {
+       status = s.aboutCheckFailed;
+     } finally {
+@@ -323,3 +333,16 @@
+     );
+   }
+ }
++
++/// Numeric dotted-version comparison: -1, 0 or 1.
++int _compareAppVersions(String a, String b) {
++  final pa = a.split('.').map((p) => int.tryParse(p) ?? 0).toList();
++  final pb = b.split('.').map((p) => int.tryParse(p) ?? 0).toList();
++  final n = pa.length > pb.length ? pa.length : pb.length;
++  for (var i = 0; i < n; i++) {
++    final x = i < pa.length ? pa[i] : 0;
++    final y = i < pb.length ? pb[i] : 0;
++    if (x != y) return x < y ? -1 : 1;
++  }
++  return 0;
++}
+diff --git a/test/whats_new/whats_new_app_launch_test.dart b/test/whats_new/whats_new_app_launch_test.dart
+--- a/test/whats_new/whats_new_app_launch_test.dart
++++ b/test/whats_new/whats_new_app_launch_test.dart
+@@ -63,7 +63,7 @@
+       appName: 'Console',
+       packageName: 'dev.xpetalab.hermes',
+       version: '1.5.0',
+-      buildNumber: '14050',
++      buildNumber: '14051',
+       buildSignature: '',
+     );
+     final secure = <String, String>{'api_key_$_connId': 'key'};
+@@ -175,7 +175,7 @@
+     var app = await pumpApp(tester, prefs: prefs);
+     expect(await pumpFor(tester, _page), isTrue);
+     expect(home, findsOneWidget, reason: 'Home sigue debajo');
+-    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0');
++    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14051');
+     await tester.tap(find.byKey(const ValueKey('whats-new-done')));
+     for (var i = 0; i < 20; i++) {
+       await tester.pump(const Duration(milliseconds: 50));
+@@ -212,7 +212,7 @@
+     final app = await pumpApp(tester, prefs: prefs);
+     expect(await pumpFor(tester, _page), isFalse);
+     expect(find.byType(OnboardingScreen), findsOneWidget);
+-    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0');
++    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14051');
+     await tearDownApp(tester, app.chats);
+   });
+ 
+diff --git a/test/whats_new/whats_new_sheet_test.dart b/test/whats_new/whats_new_sheet_test.dart
+--- a/test/whats_new/whats_new_sheet_test.dart
++++ b/test/whats_new/whats_new_sheet_test.dart
+@@ -320,7 +320,7 @@
+     final prefs = await SharedPreferences.getInstance();
+     expect(prefs.getString(kWhatsNewSeenVersionKey), '1.4.4');
+     final gate = WhatsNewGate(prefs);
+-    expect(gate.due('1.5.0', upgraded: true), isNotNull,
++    expect(gate.due('1.5.0', build: 14051, upgraded: true), isNotNull,
+         reason: 'reabrir no cuenta como la vez tras actualizar');
+   });
+ }
+diff --git a/test/whats_new/whats_new_entries_test.dart b/test/whats_new/whats_new_entries_test.dart
+--- a/test/whats_new/whats_new_entries_test.dart
++++ b/test/whats_new/whats_new_entries_test.dart
+@@ -22,17 +22,20 @@
+ }
+ 
+ void main() {
+-  test('hay una entrada por versión, la más nueva primero', () {
++  test('hay una entrada por build, la más nueva primero', () {
+     expect(whatsNewReleases, isNotEmpty);
+-    final versions = whatsNewReleases.map((r) => r.version).toList();
+-    expect(versions.toSet(), hasLength(versions.length));
++    final ids = whatsNewReleases.map((r) => '${r.version}+${r.build}').toList();
++    expect(ids.toSet(), hasLength(ids.length));
+     expect(whatsNewReleases.first.version, '1.5.0');
++    expect(whatsNewReleases.first.build, 14051);
+     expect(whatsNewLatest, same(whatsNewReleases.first));
++    expect(whatsNewForBuild('1.5.0', 14051), same(whatsNewReleases.first));
++    expect(whatsNewForBuild('1.5.0', 14050), isNull);
+   });
+ 
+-  test('1.5.0: 6-10 destacados por temas, arreglos cortos', () {
+-    final release = whatsNewForVersion('1.5.0')!;
+-    expect(release.highlights.length, 4);
++  test('1.5.0 build 14051: nuestros destacados y arreglos', () {
++    final release = whatsNewForBuild('1.5.0', 14051)!;
++    expect(release.highlights.length, 3);
+     expect(release.fixes.length, inInclusiveRange(1, 5));
+     final texts = [
+       ...release.highlights.map((h) => h.text),
+@@ -111,6 +114,7 @@
+   test('un crédito sin su PR entregado no se ve', () {
+     const release = WhatsNewRelease(
+       version: '9.9.9',
++      build: 99999,
+       highlights: [],
+       fixes: [],
+       credits: [
+diff --git a/test/whats_new/whats_new_launcher_test.dart b/test/whats_new/whats_new_launcher_test.dart
+--- a/test/whats_new/whats_new_launcher_test.dart
++++ b/test/whats_new/whats_new_launcher_test.dart
+@@ -8,11 +8,13 @@
+ import 'package:shared_preferences/shared_preferences.dart';
+ 
+ class _Harness {
+-  _Harness(this.prefs, {String? Function()? version})
+-    : _version = version ?? (() => '1.5.0');
++  _Harness(this.prefs, {String? Function()? version, int? Function()? build})
++    : _version = version ?? (() => '1.5.0'),
++      _build = build ?? (() => 14051);
+ 
+   final SharedPreferences prefs;
+   final String? Function() _version;
++  final int? Function() _build;
+   final navigatorKey = GlobalKey<NavigatorState>();
+   final busy = ValueNotifier<bool>(false);
+   final shown = <WhatsNewRelease>[];
+@@ -27,6 +29,11 @@
+       if (v == null) throw StateError('sin PackageInfo');
+       return v;
+     },
++    buildNumber: () async {
++      final b = _build();
++      if (b == null) throw StateError('sin build');
++      return b;
++    },
+     present: (context, release) async => shown.add(release),
+   );
+ 
+@@ -57,8 +64,8 @@
+     await tester.pumpWidget(h.app());
+     h.launcher.start();
+     await _frames(tester);
+-    expect(h.shown, [whatsNewForVersion('1.5.0')]);
+-    expect(h.prefs.getString(kWhatsNewSeenVersionKey), '1.5.0');
++    expect(h.shown, [whatsNewForBuild('1.5.0', 14051)]);
++    expect(h.prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14051');
+     h.launcher.start();
+     await _frames(tester);
+     expect(h.shown, hasLength(1));
+diff --git a/test/whats_new/whats_new_gate_test.dart b/test/whats_new/whats_new_gate_test.dart
+--- a/test/whats_new/whats_new_gate_test.dart
++++ b/test/whats_new/whats_new_gate_test.dart
+@@ -1,7 +1,7 @@
+ // «Novedades de esta versión»: cuándo sale la ventana tras actualizar.
+ //
+-// La marca es el versionName (sin build ni sufijo de QA): una build de QA
+-// con el mismo versionName no la vuelve a enseñar.
++// La marca es versionName+versionCode (`1.5.0+14051`): cada build publicado
++// con novedades sale una vez tras actualizar, aunque comparta versionName.
+ import 'package:flutter_test/flutter_test.dart';
+ import 'package:hermes_android/core/whats_new/whats_new_entries.dart';
+ import 'package:hermes_android/core/whats_new/whats_new_gate.dart';
+@@ -9,6 +9,7 @@
+ 
+ const _release = WhatsNewRelease(
+   version: '1.5.0',
++  build: 14051,
+   highlights: [
+     WhatsNewHighlight(
+       WhatsNewTopic.chat,
+@@ -20,86 +21,123 @@
+   credits: [],
+ );
+ 
+-Future<WhatsNewGate> _gate(Map<String, Object> prefs) async {
++const _nextRelease = WhatsNewRelease(
++  version: '1.5.0',
++  build: 14052,
++  highlights: [
++    WhatsNewHighlight(
++      WhatsNewTopic.settings,
++      title: WhatsNewText.appNetworkTitle,
++      text: WhatsNewText.appNetwork,
++    ),
++  ],
++  fixes: [WhatsNewText.fixTerminalCrash],
++  credits: [],
++);
++
++Future<WhatsNewGate> _gate(
++  Map<String, Object> prefs, {
++  List<WhatsNewRelease> releases = const [_release],
++}) async {
+   SharedPreferences.setMockInitialValues(prefs);
+   return WhatsNewGate(
+     await SharedPreferences.getInstance(),
+-    releases: const [_release],
++    releases: releases,
+   );
+ }
+ 
+ void main() {
+   setUp(WhatsNewGate.resetForTesting);
+ 
+-  test('al actualizar a una versión con novedades sale una vez y la marca '
+-      'queda en la versión actual', () async {
++  test('al actualizar a un build con novedades sale una vez y la marca queda '
++      'en versión+build', () async {
+     final gate = await _gate({kWhatsNewSeenVersionKey: '1.4.4'});
+-    expect(gate.due('1.5.0', upgraded: true), same(_release));
+-    await gate.markShown('1.5.0');
+-    expect(gate.due('1.5.0', upgraded: true), isNull);
++    expect(
++      gate.due('1.5.0', build: 14051, upgraded: true),
++      same(_release),
++    );
++    await gate.markShown('1.5.0', 14051);
++    expect(gate.due('1.5.0', build: 14051, upgraded: true), isNull);
+     final prefs = await SharedPreferences.getInstance();
+-    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0');
++    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14051');
+   });
+ 
+-  test('instalación nueva: no sale y se guarda la versión actual', () async {
++  test('instalación nueva: no sale y se guarda la marca del build', () async {
+     final gate = await _gate({});
+-    expect(gate.due('1.5.0', upgraded: false), isNull);
++    expect(gate.due('1.5.0', build: 14051, upgraded: false), isNull);
+     final prefs = await SharedPreferences.getInstance();
+-    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0');
++    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14051');
+     WhatsNewGate.resetForTesting();
+-    expect(gate.due('1.5.0', upgraded: true), isNull,
+-        reason: 'la siguiente apertura ya tiene marca de esta versión');
++    expect(gate.due('1.5.0', build: 14051, upgraded: true), isNull,
++        reason: 'la siguiente apertura ya tiene marca de este build');
+   });
+ 
+-  test('quien llega desde 1.4.x (sin marca, con la intro hecha) la ve: la '
+-      'marca nace en 1.5.0', () async {
++  test('quien llega de una versión anterior sin marca la ve: la marca nace '
++      'en versión+build', () async {
+     final gate = await _gate({});
+-    expect(gate.due('1.5.0', upgraded: true), same(_release));
++    expect(
++      gate.due('1.5.0', build: 14051, upgraded: true),
++      same(_release),
++    );
+     final prefs = await SharedPreferences.getInstance();
+     expect(prefs.getString(kWhatsNewSeenVersionKey), isNull,
+         reason: 'mirar no marca: marca quien la enseña');
+   });
+ 
+-  test('mismo versionName con otro build o sufijo de QA: no vuelve a salir',
++  test('mismo versionName, build nuevo con sus novedades: vuelve a salir',
+       () async {
+-    final gate = await _gate({kWhatsNewSeenVersionKey: '1.5.0'});
+-    expect(gate.due('1.5.0', upgraded: true), isNull);
+-    expect(gate.due('1.5.0+14051', upgraded: true), isNull);
+-    expect(gate.due('1.5.0-qa', upgraded: true), isNull);
++    final gate = await _gate(
++      {kWhatsNewSeenVersionKey: '1.5.0+14051'},
++      releases: const [_nextRelease, _release],
++    );
++    expect(
++      gate.due('1.5.0', build: 14052, upgraded: true),
++      same(_nextRelease),
++    );
+   });
+ 
+-  test('un build de QA de una versión nueva usa las novedades de su '
+-      'versionName', () async {
+-    final gate = await _gate({kWhatsNewSeenVersionKey: '1.4.4'});
+-    expect(gate.due('1.5.0-qa', upgraded: true), same(_release));
+-    await gate.markShown('1.5.0-qa');
+-    final prefs = await SharedPreferences.getInstance();
+-    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0');
++  test('mismo build no se repite; sufijo de QA con el mismo build tampoco',
++      () async {
++    final gate = await _gate({kWhatsNewSeenVersionKey: '1.5.0+14051'});
++    expect(gate.due('1.5.0', build: 14051, upgraded: true), isNull);
++    expect(gate.due('1.5.0-qa', build: 14051, upgraded: true), isNull);
++    expect(gate.due('1.5.0+14051', build: 14051, upgraded: true), isNull);
+   });
+ 
+-  test('una versión sin novedades escritas no enseña nada y queda marcada',
++  test('un build sin novedades escritas no enseña nada y queda marcado',
+       () async {
+-    final gate = await _gate({kWhatsNewSeenVersionKey: '1.5.0'});
+-    expect(gate.due('1.5.1', upgraded: true), isNull);
++    final gate = await _gate({kWhatsNewSeenVersionKey: '1.5.0+14051'});
++    expect(gate.due('1.5.0', build: 14052, upgraded: true), isNull);
+     final prefs = await SharedPreferences.getInstance();
+-    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.1');
++    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14052');
++  });
++
++  test('una versión nueva sin novedades escritas no enseña nada y queda '
++      'marcada', () async {
++    final gate = await _gate({kWhatsNewSeenVersionKey: '1.5.0+14051'});
++    expect(gate.due('1.5.1', build: 14053, upgraded: true), isNull);
++    final prefs = await SharedPreferences.getInstance();
++    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.1+14053');
+   });
+ 
+   test('arrancar dos veces seguidas: un solo disparo aunque la marca aún no '
+       'se haya escrito', () async {
+     final first = await _gate({kWhatsNewSeenVersionKey: '1.4.4'});
+-    expect(first.due('1.5.0', upgraded: true), same(_release));
++    expect(
++      first.due('1.5.0', build: 14051, upgraded: true),
++      same(_release),
++    );
+     // El primer arranque la reclama; el segundo (otro HermesApp en el mismo
+     // proceso) lee las mismas prefs antes de que la escritura termine.
+-    final pending = first.markShown('1.5.0');
++    final pending = first.markShown('1.5.0', 14051);
+     final second = WhatsNewGate(
+       await SharedPreferences.getInstance(),
+       releases: const [_release],
+     );
+-    expect(second.due('1.5.0', upgraded: true), isNull);
++    expect(second.due('1.5.0', build: 14051, upgraded: true), isNull);
+     await pending;
+     // Y un proceso nuevo (estado estático limpio) tampoco: ya hay marca.
+     WhatsNewGate.resetForTesting();
+-    expect(second.due('1.5.0', upgraded: true), isNull);
++    expect(second.due('1.5.0', build: 14051, upgraded: true), isNull);
+   });
+ }
