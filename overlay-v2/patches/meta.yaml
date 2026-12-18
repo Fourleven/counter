@@ -141,3 +141,15 @@
   upstream: 上游没有这两块控件；上游自己的选择器本来就走 HermesSelectField。
   drop_when: 随 0022 一起被上游同类实现替换。
   conflict_risk: chat_screen.dart（_CollapsibleUserText / _HookContextChip 样式）、test/chat_content_entry_test.dart 名称、instance_edit_screen.dart（路由方式选择器）、tsnet_probe_screen.dart（ACL 盒圆角+token）、manual_connect_page.dart（设备选择浮层）、privacy_screen.dart（间距 token）
+
+- id: batch28-first-run-own-copy-external-links
+  file: 0024-batch28-first-run-own-copy-external-links.patch
+  why: >-
+    首登欢迎屏仍是上游口径（Nous Portal/安装码/直接填 Dashboard 最直接）：弹窗「哪一个适合我」补上我们自己的
+    两种配对方式（扫码 / 粘贴 hermes://pair 链接），四种方式+弹窗文案改成本产品说法（应用入网推荐、扫码或粘贴
+    配对链接、手动 Dashboard、Nous Portal 仅 Nous 托管）。另：鸿蒙上 url_launcher 的 inAppBrowserView 落到
+    pages/HermesInAppBrowser（ArkWeb）是白屏，两处（打开 Nous Portal / OAuth AccountLinkScreen）改为
+    externalApplication 直接开系统浏览器（与上游「system browser tab」原意一致）。
+  upstream: 上游首登文案围绕 Nous Portal 与「安装码」；openAccountLinkPage 先试 inAppBrowserView 再 fallback。
+  drop_when: 上游首登文案自带自定义方式或 url_launcher_ohos 修好 inAppBrowserView 可回退为原调用。
+  conflict_risk: lib/l10n/app_*.arb（9 个）、manual_connect_page.dart、account_link_screen.dart、两个只数弹窗行数的测试
