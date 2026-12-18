@@ -158,10 +158,10 @@
 - id: batch29-whatsnew-per-build
   file: 0025-batch29-whatsnew-per-build.patch
   why: >-
-    版本号跟上游（1.5.0）、Counter 构建号自增（versionCode 14050 → 14051）；「此版本的新功能」按 build 认：
-    prefs 存 `1.5.0+14051`，每个公开 build 写一条自己的要点（应用入网 / 首登重排 / 消息折叠 + 终端/选择器/外链三个修复），
+    版本号跟上游（1.5.0）、Counter 构建号自增（versionCode 14050 → 14052）；「此版本的新功能」按 build 认：
+    prefs 存 `1.5.0+14052`，每个公开 build 写一条自己的要点（应用入网 / 首登重排 / 消息折叠 + 终端/选择器/外链三个修复），
     gate 与 launcher 多读 PackageInfo.buildNumber。关于页「检查新版本」解析 `v1.5.0-ohos.<build>`：基础版本更大或同版本
-    下 build 更大算新版。九种语言的 9 个 whatsNew 键同步补齐。versionCode 14051。
+    下 build 更大算新版。九种语言的 9 个 whatsNew 键同步补齐。顺手把长消息折叠的「展开/收起」字色改回重点色 accent（batch26 误改成 textSecondary）。
   upstream: 上游 whatsNew 按 versionName 只弹一次、条目抄上游 1.5.0 的 10 条亮点；检查更新只比前三段数字。
   drop_when: 上游自带按 build 的 novedades 与带 build 号的更新检查后回退。
   conflict_risk: whats_new_entries.dart、whats_new_gate.dart、whats_new_sheet.dart、about_screen.dart、lib/l10n/app_*.arb（9 个）、ohos/AppScope/app.json5、test/whats_new/*
