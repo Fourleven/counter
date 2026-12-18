@@ -203,3 +203,16 @@
   upstream: 上游只有胶囊；我们 04 的改写漏了这个分支。
   drop_when: 上游提供压缩分隔线后回退。
   conflict_risk: chat_screen.dart、version 文件、whats_new 测试
+- id: batch35-07-labels-errors
+  file: 0029-batch35-07-labels-errors.patch
+  why: >-
+    07 包（14057）：控件通用化收尾。
+    ① 附加上下文标签本地化：记忆/插件/无标题通用标签改走 l10n（chatContextMemory / chatContextPlugin / chatContextGeneric，9 语），
+    hook_context/memory_context 里不再写死中文，_HookContextChip 按 kind 取本地化标签。
+    ② 钩子上下文 chip 改中性：底色 surfaceVariant、边框 divider、图标/文字 textSecondary（原来仍是 accent 橙色，与非操作附件原则不符），bolt 图标 HermesSpace.x3。
+    ③ 补齐 4 个缺的 error code 专属文案：auth_permanent / workspace_unavailable / SESSION_OWNER_BUSY / cron_session_read_only
+    （te1216Title*/Hint* 9 语，参考 Desktop en/zh error_codes）。
+    版本 14057。
+  upstream: 上游没有上下文标签本地化/中性 chip；4 个 error code 在 Desktop 有文案、Console 只回退 layer 文案。
+  drop_when: 上游补上标签本地化、错误码文案或上下文 chip 样式后回退。
+  conflict_risk: chat_screen.dart、hook_context.dart、memory_context.dart、turn_error_copy.dart、lib/l10n/app_*.arb（9 个）、version 文件、hook_context_test / whats_new 测试

@@ -1,0 +1,517 @@
+diff --git a/lib/core/utils/hook_context.dart b/lib/core/utils/hook_context.dart
+--- a/lib/core/utils/hook_context.dart
++++ b/lib/core/utils/hook_context.dart
+@@ -17,7 +17,9 @@
+   r'''<hook-context(?:\s+title="([^"]*)")?>([\s\S]*?)</hook-context>''',
+ );
+ 
+-const String _genericHookLabel = '注入内容';
++/// Empty label for a block without its own title: the UI picks the localized
++/// fallback (`chatContextGeneric` / `chatContextMemory` / `chatContextPlugin`).
++const String genericHookLabel = '';
+ 
+ enum HookContextKind { persona, skill, hook, memory, plugin }
+ 
+@@ -67,7 +69,7 @@
+           HookContextBlock(
+             kind: HookContextKind.hook,
+             text: body,
+-            label: title.isEmpty ? _genericHookLabel : title,
++            label: title.isEmpty ? genericHookLabel : title,
+           ),
+         );
+       }
+diff --git a/lib/core/utils/memory_context.dart b/lib/core/utils/memory_context.dart
+--- a/lib/core/utils/memory_context.dart
++++ b/lib/core/utils/memory_context.dart
+@@ -108,7 +108,7 @@
+       HookContextBlock(
+         kind: HookContextKind.memory,
+         text: inner,
+-        label: '记忆上下文',
++        label: genericHookLabel,
+       ),
+     );
+   }
+@@ -119,7 +119,7 @@
+       HookContextBlock(
+         kind: HookContextKind.plugin,
+         text: body,
+-        label: '插件上下文',
++        label: genericHookLabel,
+       ),
+     );
+   }
+diff --git a/lib/core/widgets/turn_error_copy.dart b/lib/core/widgets/turn_error_copy.dart
+--- a/lib/core/widgets/turn_error_copy.dart
++++ b/lib/core/widgets/turn_error_copy.dart
+@@ -66,6 +66,22 @@
+       s.te1215HintNotOwned,
+     ),
+     'disk_full' => TurnErrorCopy(s.te1215TitleDiskFull, s.te1215HintDiskFull),
++    'auth_permanent' => TurnErrorCopy(
++      s.te1216TitleAuthPermanent,
++      s.te1216HintAuthPermanent,
++    ),
++    'workspace_unavailable' => TurnErrorCopy(
++      s.te1216TitleWorkspaceGone,
++      s.te1216HintWorkspaceGone,
++    ),
++    'SESSION_OWNER_BUSY' => TurnErrorCopy(
++      s.te1216TitleSessionBusy,
++      s.te1216HintSessionBusy,
++    ),
++    'cron_session_read_only' => TurnErrorCopy(
++      s.te1216TitleCronReadOnly,
++      s.te1216HintCronReadOnly,
++    ),
+     'free_tier_disabled' ||
+     'free_tier_route' => TurnErrorCopy(s.te1215TitleFreeTierOff),
+     'billing' => TurnErrorCopy(s.te1215TitleBilling),
+diff --git a/lib/core/screens/chat_screen.dart b/lib/core/screens/chat_screen.dart
+--- a/lib/core/screens/chat_screen.dart
++++ b/lib/core/screens/chat_screen.dart
+@@ -28897,7 +28897,14 @@
+   Widget build(BuildContext context) {
+     final theme = Theme.of(context);
+     final colors = theme.hermes;
++    final s = Strings.of(context);
+     final block = widget.block;
++    final label = switch (block.kind) {
++      HookContextKind.memory => s.chatContextMemory,
++      HookContextKind.plugin => s.chatContextPlugin,
++      HookContextKind.hook when block.label.isEmpty => s.chatContextGeneric,
++      _ => block.label,
++    };
+     final size = _formatGeneratedFileBytes(utf8.encode(block.text).length);
+     return Column(
+       crossAxisAlignment: CrossAxisAlignment.start,
+@@ -28906,9 +28913,9 @@
+         Semantics(
+           button: true,
+           excludeSemantics: true,
+-          label: '${block.label} · $size',
++          label: '$label · $size',
+           child: GestureDetector(
+-            key: ValueKey('hook-context-chip-${block.label}'),
++            key: ValueKey('hook-context-chip-$label'),
+             behavior: HitTestBehavior.opaque,
+             onTap: () => setState(() => _open = !_open),
+             child: Container(
+@@ -28917,9 +28924,9 @@
+               vertical: HermesSpace.x1,
+             ),
+             decoration: BoxDecoration(
+-              color: colors.accent.withValues(alpha: 0.08),
++              color: colors.surfaceVariant,
+               borderRadius: BorderRadius.circular(HermesRadius.tag),
+-              border: Border.all(color: colors.accent.withValues(alpha: 0.25)),
++              border: Border.all(color: colors.divider),
+             ),
+             child: Row(
+               mainAxisSize: MainAxisSize.min,
+@@ -28927,14 +28934,14 @@
+                 Icon(
+                   HIcons.bolt_rounded,
+                   size: HermesSpace.x3,
+-                  color: colors.accent,
++                  color: colors.textSecondary,
+                 ),
+                 const SizedBox(width: HermesSpace.x1),
+                 Flexible(
+                   child: Text(
+-                    '${block.label} · $size',
++                    '$label · $size',
+                     style: theme.textTheme.bodySmall?.copyWith(
+-                      color: colors.accent,
++                      color: colors.textSecondary,
+                       fontWeight: FontWeight.w500,
+                       fontSize: HermesType.sectionSize,
+                     ),
+@@ -28946,7 +28953,7 @@
+                       ? HIcons.expand_less_rounded
+                       : HIcons.expand_more_rounded,
+                   size: HermesSpace.x4,
+-                  color: colors.accent,
++                  color: colors.textSecondary,
+                 ),
+               ],
+             ),
+diff --git a/lib/l10n/app_zh.arb b/lib/l10n/app_zh.arb
+--- a/lib/l10n/app_zh.arb
++++ b/lib/l10n/app_zh.arb
+@@ -11513,6 +11513,17 @@
+   "chatTurnContinueHint": "需要继续的话重新发言",
+   "chatAgentMessageFrom": "来自 {sender} 的消息",
+   "chatAgentMessageShow": "显示消息",
++  "chatContextMemory": "记忆上下文",
++  "chatContextPlugin": "插件上下文",
++  "chatContextGeneric": "注入内容",
++  "te1216TitleAuthPermanent": "API 密钥被拒",
++  "te1216HintAuthPermanent": "保存的密钥无效或已被撤销。更新后重新发送消息。",
++  "te1216TitleWorkspaceGone": "此聊天的文件夹不见了",
++  "te1216HintWorkspaceGone": "它被移动或删除，消息没有执行。恢复文件夹或换个项目后重试。",
++  "te1216TitleSessionBusy": "这个聊天正忙",
++  "te1216HintSessionBusy": "另一个回合还在跑，你的消息没排进去。等它结束后重试。",
++  "te1216TitleCronReadOnly": "此聊天属于定时任务",
++  "te1216HintCronReadOnly": "这里只运行该任务。新建聊天后再发送。",
+   "whatsNewTitle": "此版本的新功能",
+   "whatsNewHeading": "Counter {version} 新功能",
+   "whatsNewIntro": "Counter 1.5.0 的首个公开版本，基于 Hermes Console 1.5.0。",
+diff --git a/lib/l10n/app_en.arb b/lib/l10n/app_en.arb
+--- a/lib/l10n/app_en.arb
++++ b/lib/l10n/app_en.arb
+@@ -15028,6 +15028,17 @@
+   "chatTurnContinueHint": "Send another message to continue",
+   "chatAgentMessageFrom": "Message from {sender}",
+   "chatAgentMessageShow": "Show message",
++  "chatContextMemory": "Memory context",
++  "chatContextPlugin": "Plugin context",
++  "chatContextGeneric": "Injected context",
++  "te1216TitleAuthPermanent": "API key rejected",
++  "te1216HintAuthPermanent": "The saved key is invalid or revoked. Update it, then send again.",
++  "te1216TitleWorkspaceGone": "This chat's folder is gone",
++  "te1216HintWorkspaceGone": "It was moved or deleted, so your message did not run. Restore it or pick another project, then retry.",
++  "te1216TitleSessionBusy": "This chat is busy",
++  "te1216HintSessionBusy": "Another turn is still running and your message could not queue. Retry when it ends.",
++  "te1216TitleCronReadOnly": "This chat belongs to a scheduled job",
++  "te1216HintCronReadOnly": "It only runs that job. Start a new chat to send.",
+   "whatsNewTitle": "What's new in this version",
+   "whatsNewHeading": "What's new in Counter {version}",
+   "whatsNewIntro": "The first public release of Counter 1.5.0, based on Hermes Console 1.5.0.",
+diff --git a/lib/l10n/app_es.arb b/lib/l10n/app_es.arb
+--- a/lib/l10n/app_es.arb
++++ b/lib/l10n/app_es.arb
+@@ -20579,6 +20579,17 @@
+     }
+   },
+   "chatAgentMessageShow": "Mostrar mensaje",
++  "chatContextMemory": "Contexto de memoria",
++  "chatContextPlugin": "Contexto de plugin",
++  "chatContextGeneric": "Contexto inyectado",
++  "te1216TitleAuthPermanent": "Clave de API rechazada",
++  "te1216HintAuthPermanent": "La clave guardada no es válida o fue revocada. Actualízala y vuelve a enviar.",
++  "te1216TitleWorkspaceGone": "La carpeta de este chat ya no está",
++  "te1216HintWorkspaceGone": "Se movió o eliminó, así que tu mensaje no se ejecutó. Restáurala o elige otro proyecto y reintenta.",
++  "te1216TitleSessionBusy": "Este chat está ocupado",
++  "te1216HintSessionBusy": "Otro turno sigue en marcha y tu mensaje no pudo entrar en la cola. Reintenta cuando termine.",
++  "te1216TitleCronReadOnly": "Este chat pertenece a una tarea programada",
++  "te1216HintCronReadOnly": "Solo ejecuta esa tarea. Abre un chat nuevo para enviar.",
+   "whatsNewTitle": "Novedades de esta versión",
+   "@whatsNewTitle": {
+     "description": "Novedades: título de la ventana y de su fila en Acerca de."
+diff --git a/lib/l10n/app_de.arb b/lib/l10n/app_de.arb
+--- a/lib/l10n/app_de.arb
++++ b/lib/l10n/app_de.arb
+@@ -11513,6 +11513,17 @@
+   "chatTurnContinueHint": "Schreib erneut, um weiterzumachen",
+   "chatAgentMessageFrom": "Nachricht von {sender}",
+   "chatAgentMessageShow": "Nachricht anzeigen",
++  "chatContextMemory": "Erinnerungskontext",
++  "chatContextPlugin": "Plugin-Kontext",
++  "chatContextGeneric": "Eingefügter Kontext",
++  "te1216TitleAuthPermanent": "API-Schlüssel abgelehnt",
++  "te1216HintAuthPermanent": "Der gespeicherte Schlüssel ist ungültig oder widerrufen. Aktualisiere ihn und sende erneut.",
++  "te1216TitleWorkspaceGone": "Der Ordner dieses Chats ist weg",
++  "te1216HintWorkspaceGone": "Er wurde verschoben oder gelöscht, deine Nachricht lief nicht. Stelle ihn wieder her oder wähle ein anderes Projekt.",
++  "te1216TitleSessionBusy": "Dieser Chat ist beschäftigt",
++  "te1216HintSessionBusy": "Ein anderer Zug läuft noch und deine Nachricht konnte nicht in die Warteschlange. Versuche es danach erneut.",
++  "te1216TitleCronReadOnly": "Dieser Chat gehört zu einem geplanten Job",
++  "te1216HintCronReadOnly": "Er führt nur diesen Job aus. Starte einen neuen Chat zum Senden.",
+   "whatsNewTitle": "Neu in dieser Version",
+   "whatsNewHeading": "Neu in Counter {version}",
+   "whatsNewIntro": "Die erste öffentliche Version von Counter 1.5.0, basierend auf Hermes Console 1.5.0.",
+diff --git a/lib/l10n/app_fr.arb b/lib/l10n/app_fr.arb
+--- a/lib/l10n/app_fr.arb
++++ b/lib/l10n/app_fr.arb
+@@ -11513,6 +11513,17 @@
+   "chatTurnContinueHint": "Envoie un autre message pour continuer",
+   "chatAgentMessageFrom": "Message de {sender}",
+   "chatAgentMessageShow": "Afficher le message",
++  "chatContextMemory": "Contexte mémoire",
++  "chatContextPlugin": "Contexte du plugin",
++  "chatContextGeneric": "Contexte injecté",
++  "te1216TitleAuthPermanent": "Clé d’API refusée",
++  "te1216HintAuthPermanent": "La clé enregistrée est invalide ou révoquée. Mets-la à jour, puis renvoie le message.",
++  "te1216TitleWorkspaceGone": "Le dossier de ce chat a disparu",
++  "te1216HintWorkspaceGone": "Il a été déplacé ou supprimé, ton message n’a pas été exécuté. Restaure-le ou choisis un autre projet.",
++  "te1216TitleSessionBusy": "Ce chat est occupé",
++  "te1216HintSessionBusy": "Un autre tour est en cours et ton message n’a pas pu être mis en file. Réessaie une fois terminé.",
++  "te1216TitleCronReadOnly": "Ce chat appartient à une tâche planifiée",
++  "te1216HintCronReadOnly": "Il n’exécute que cette tâche. Ouvre un nouveau chat pour envoyer.",
+   "whatsNewTitle": "Nouveautés de cette version",
+   "whatsNewHeading": "Nouveautés de Counter {version}",
+   "whatsNewIntro": "Première version publique de Counter 1.5.0, basée sur Hermes Console 1.5.0.",
+diff --git a/lib/l10n/app_it.arb b/lib/l10n/app_it.arb
+--- a/lib/l10n/app_it.arb
++++ b/lib/l10n/app_it.arb
+@@ -11513,6 +11513,17 @@
+   "chatTurnContinueHint": "Invia un altro messaggio per continuare",
+   "chatAgentMessageFrom": "Messaggio da {sender}",
+   "chatAgentMessageShow": "Mostra messaggio",
++  "chatContextMemory": "Contesto memoria",
++  "chatContextPlugin": "Contesto plugin",
++  "chatContextGeneric": "Contesto iniettato",
++  "te1216TitleAuthPermanent": "Chiave API rifiutata",
++  "te1216HintAuthPermanent": "La chiave salvata non è valida o è stata revocata. Aggiornala e invia di nuovo.",
++  "te1216TitleWorkspaceGone": "La cartella di questa chat non c'è più",
++  "te1216HintWorkspaceGone": "È stata spostata o eliminata, quindi il messaggio non è stato eseguito. Ripristinala o scegli un altro progetto.",
++  "te1216TitleSessionBusy": "Questa chat è occupata",
++  "te1216HintSessionBusy": "Un altro turno è ancora in corso e il messaggio non è entrato in coda. Riprova quando finisce.",
++  "te1216TitleCronReadOnly": "Questa chat appartiene a un’attività pianificata",
++  "te1216HintCronReadOnly": "Esegue solo quell’attività. Apri una nuova chat per inviare.",
+   "whatsNewTitle": "Novità di questa versione",
+   "whatsNewHeading": "Novità di Counter {version}",
+   "whatsNewIntro": "La prima versione pubblica di Counter 1.5.0, basata su Hermes Console 1.5.0.",
+diff --git a/lib/l10n/app_ja.arb b/lib/l10n/app_ja.arb
+--- a/lib/l10n/app_ja.arb
++++ b/lib/l10n/app_ja.arb
+@@ -11513,6 +11513,17 @@
+   "chatTurnContinueHint": "続けるにはもう一度発言してください",
+   "chatAgentMessageFrom": "{sender} からのメッセージ",
+   "chatAgentMessageShow": "メッセージを表示",
++  "chatContextMemory": "メモリのコンテキスト",
++  "chatContextPlugin": "プラグインのコンテキスト",
++  "chatContextGeneric": "注入されたコンテキスト",
++  "te1216TitleAuthPermanent": "API キーが拒否されました",
++  "te1216HintAuthPermanent": "保存されたキーが無効か取り消されています。更新してからもう一度送信してください。",
++  "te1216TitleWorkspaceGone": "このチャットのフォルダーがありません",
++  "te1216HintWorkspaceGone": "移動または削除されたため、メッセージは実行されませんでした。復元するか別のプロジェクトを選んでください。",
++  "te1216TitleSessionBusy": "このチャットは処理中です",
++  "te1216HintSessionBusy": "別のターンがまだ実行中で、メッセージをキューに入れられませんでした。終わってから再試行してください。",
++  "te1216TitleCronReadOnly": "このチャットは定期タスクのものです",
++  "te1216HintCronReadOnly": "そのタスクだけを実行します。新しいチャットを開いて送信してください。",
+   "whatsNewTitle": "このバージョンの新機能",
+   "whatsNewHeading": "Counter {version} の新機能",
+   "whatsNewIntro": "Hermes Console 1.5.0 をベースにした Counter 1.5.0 の最初の公開版です。",
+diff --git a/lib/l10n/app_ko.arb b/lib/l10n/app_ko.arb
+--- a/lib/l10n/app_ko.arb
++++ b/lib/l10n/app_ko.arb
+@@ -11513,6 +11513,17 @@
+   "chatTurnContinueHint": "계속하려면 다시 입력하세요",
+   "chatAgentMessageFrom": "{sender}의 메시지",
+   "chatAgentMessageShow": "메시지 보기",
++  "chatContextMemory": "메모리 컨텍스트",
++  "chatContextPlugin": "플러그인 컨텍스트",
++  "chatContextGeneric": "주입된 컨텍스트",
++  "te1216TitleAuthPermanent": "API 키가 거부되었습니다",
++  "te1216HintAuthPermanent": "저장된 키가 유효하지 않거나 취소되었습니다. 업데이트한 뒤 다시 보내세요.",
++  "te1216TitleWorkspaceGone": "이 채팅의 폴더가 사라졌습니다",
++  "te1216HintWorkspaceGone": "이동되었거나 삭제되어 메시지가 실행되지 않았습니다. 복원하거나 다른 프로젝트를 선택하세요.",
++  "te1216TitleSessionBusy": "이 채팅은 바쁩니다",
++  "te1216HintSessionBusy": "다른 턴이 아직 실행 중이라 메시지를 대기열에 넣지 못했습니다. 끝난 뒤 다시 시도하세요.",
++  "te1216TitleCronReadOnly": "이 채팅은 예약 작업에 속합니다",
++  "te1216HintCronReadOnly": "그 작업만 실행합니다. 새 채팅을 열어 보내세요.",
+   "whatsNewTitle": "이번 버전의 새로운 기능",
+   "whatsNewHeading": "Counter {version}의 새로운 기능",
+   "whatsNewIntro": "Hermes Console 1.5.0 기반의 Counter 1.5.0 첫 공개 버전입니다.",
+diff --git a/lib/l10n/app_pt.arb b/lib/l10n/app_pt.arb
+--- a/lib/l10n/app_pt.arb
++++ b/lib/l10n/app_pt.arb
+@@ -16405,6 +16405,17 @@
+   "chatTurnContinueHint": "Envie outra mensagem para continuar",
+   "chatAgentMessageFrom": "Mensagem de {sender}",
+   "chatAgentMessageShow": "Mostrar mensagem",
++  "chatContextMemory": "Contexto de memória",
++  "chatContextPlugin": "Contexto do plugin",
++  "chatContextGeneric": "Contexto injetado",
++  "te1216TitleAuthPermanent": "Chave de API recusada",
++  "te1216HintAuthPermanent": "A chave salva é inválida ou foi revogada. Atualize-a e envie novamente.",
++  "te1216TitleWorkspaceGone": "A pasta desta conversa sumiu",
++  "te1216HintWorkspaceGone": "Foi movida ou apagada, então sua mensagem não rodou. Restaure-a ou escolha outro projeto.",
++  "te1216TitleSessionBusy": "Esta conversa está ocupada",
++  "te1216HintSessionBusy": "Outro turno ainda está rodando e sua mensagem não entrou na fila. Tente de novo quando terminar.",
++  "te1216TitleCronReadOnly": "Esta conversa pertence a uma tarefa agendada",
++  "te1216HintCronReadOnly": "Ela só executa essa tarefa. Abra uma nova conversa para enviar.",
+   "whatsNewTitle": "Novidades desta versão",
+   "whatsNewHeading": "Novidades do Counter {version}",
+   "whatsNewIntro": "A primeira versão pública do Counter 1.5.0, baseada no Hermes Console 1.5.0.",
+diff --git a/ohos/AppScope/app.json5 b/ohos/AppScope/app.json5
+--- a/ohos/AppScope/app.json5
++++ b/ohos/AppScope/app.json5
+@@ -2,7 +2,7 @@
+   "app": {
+     "bundleName": "com.fourleven.counter",
+     "vendor": "Fourleven Studio",
+-    "versionCode": 14056,
++    "versionCode": 14057,
+     "versionName": "1.5.0",
+     "icon": "$media:app_icon",
+     "label": "$string:app_name"
+diff --git a/pubspec.yaml b/pubspec.yaml
+--- a/pubspec.yaml
++++ b/pubspec.yaml
+@@ -1,7 +1,7 @@
+ name: hermes_android
+ description: "Hermes Agent — chat with your Hermes Gateway API Server over LAN. SSE streaming, Bearer auth, session management."
+ publish_to: 'none'
+-version: 1.5.0+14056
++version: 1.5.0+14057
+ 
+ environment:
+   sdk: ^3.13.0
+diff --git a/lib/core/whats_new/whats_new_entries.dart b/lib/core/whats_new/whats_new_entries.dart
+--- a/lib/core/whats_new/whats_new_entries.dart
++++ b/lib/core/whats_new/whats_new_entries.dart
+@@ -78,7 +78,7 @@
+   creditNotificationPreview,
+   creditNavigationBar,
+   creditCronRoom,
+-  // 1.5.0 build 14056, notas propias de Counter.
++  // 1.5.0 build 14057, notas propias de Counter.
+   appNetworkTitle,
+   appNetwork,
+   firstRunOrderTitle,
+@@ -146,7 +146,7 @@
+   /// versionName base, sin build ni sufijo de QA (`1.5.0`).
+   final String version;
+ 
+-  /// versionCode de Counter que publica estas notas (`14056`).
++  /// versionCode de Counter que publica estas notas (`14057`).
+   final int build;
+ 
+   final List<WhatsNewHighlight> highlights;
+@@ -165,7 +165,7 @@
+ const whatsNewReleases = <WhatsNewRelease>[
+   WhatsNewRelease(
+     version: '1.5.0',
+-    build: 14056,
++    build: 14057,
+     highlights: [
+       WhatsNewHighlight(
+         WhatsNewTopic.chat,
+diff --git a/lib/core/whats_new/whats_new_gate.dart b/lib/core/whats_new/whats_new_gate.dart
+--- a/lib/core/whats_new/whats_new_gate.dart
++++ b/lib/core/whats_new/whats_new_gate.dart
+@@ -7,7 +7,7 @@
+ import 'whats_new_entries.dart';
+ import 'whats_new_sheet.dart';
+ 
+-/// versionName+versionCode (`1.5.0+14056`) de la última vez que salió la
++/// versionName+versionCode (`1.5.0+14057`) de la última vez que salió la
+ /// ventana, o de la instalación nueva que no la enseñó.
+ const kWhatsNewSeenVersionKey = 'whats_new_seen_version';
+ 
+diff --git a/lib/core/screens/about_screen.dart b/lib/core/screens/about_screen.dart
+--- a/lib/core/screens/about_screen.dart
++++ b/lib/core/screens/about_screen.dart
+@@ -169,7 +169,7 @@
+       }
+       final segments = Uri.parse(location).pathSegments;
+       final tag = segments.isEmpty ? '' : segments.last;
+-      // Tags like `v1.5.0-ohos.14056`: compare base version, then build.
++      // Tags like `v1.5.0-ohos.14057`: compare base version, then build.
+       final latest = RegExp(
+         r'^v?(\d+(?:\.\d+)+)(?:-ohos\.(\d+))?',
+       ).firstMatch(tag);
+diff --git a/test/whats_new/whats_new_gate_test.dart b/test/whats_new/whats_new_gate_test.dart
+--- a/test/whats_new/whats_new_gate_test.dart
++++ b/test/whats_new/whats_new_gate_test.dart
+@@ -1,6 +1,6 @@
+ // «Novedades de esta versión»: cuándo sale la ventana tras actualizar.
+ //
+-// La marca es versionName+versionCode (`1.5.0+14056`): cada build publicado
++// La marca es versionName+versionCode (`1.5.0+14057`): cada build publicado
+ // con novedades sale una vez tras actualizar, aunque comparta versionName.
+ import 'package:flutter_test/flutter_test.dart';
+ import 'package:hermes_android/core/whats_new/whats_new_entries.dart';
+diff --git a/test/whats_new/whats_new_app_launch_test.dart b/test/whats_new/whats_new_app_launch_test.dart
+--- a/test/whats_new/whats_new_app_launch_test.dart
++++ b/test/whats_new/whats_new_app_launch_test.dart
+@@ -63,7 +63,7 @@
+       appName: 'Console',
+       packageName: 'dev.xpetalab.hermes',
+       version: '1.5.0',
+-      buildNumber: '14056',
++      buildNumber: '14057',
+       buildSignature: '',
+     );
+     final secure = <String, String>{'api_key_$_connId': 'key'};
+@@ -175,7 +175,7 @@
+     var app = await pumpApp(tester, prefs: prefs);
+     expect(await pumpFor(tester, _page), isTrue);
+     expect(home, findsOneWidget, reason: 'Home sigue debajo');
+-    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14056');
++    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14057');
+     await tester.tap(find.byKey(const ValueKey('whats-new-done')));
+     for (var i = 0; i < 20; i++) {
+       await tester.pump(const Duration(milliseconds: 50));
+diff --git a/test/whats_new/whats_new_launcher_test.dart b/test/whats_new/whats_new_launcher_test.dart
+--- a/test/whats_new/whats_new_launcher_test.dart
++++ b/test/whats_new/whats_new_launcher_test.dart
+@@ -10,7 +10,7 @@
+ class _Harness {
+   _Harness(this.prefs, {String? Function()? version, int? Function()? build})
+     : _version = version ?? (() => '1.5.0'),
+-      _build = build ?? (() => 14056);
++      _build = build ?? (() => 14057);
+ 
+   final SharedPreferences prefs;
+   final String? Function() _version;
+@@ -64,8 +64,8 @@
+     await tester.pumpWidget(h.app());
+     h.launcher.start();
+     await _frames(tester);
+-    expect(h.shown, [whatsNewForBuild('1.5.0', 14056)]);
+-    expect(h.prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14056');
++    expect(h.shown, [whatsNewForBuild('1.5.0', 14057)]);
++    expect(h.prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14057');
+     h.launcher.start();
+     await _frames(tester);
+     expect(h.shown, hasLength(1));
+diff --git a/test/whats_new/whats_new_sheet_test.dart b/test/whats_new/whats_new_sheet_test.dart
+--- a/test/whats_new/whats_new_sheet_test.dart
++++ b/test/whats_new/whats_new_sheet_test.dart
+@@ -320,7 +320,7 @@
+     final prefs = await SharedPreferences.getInstance();
+     expect(prefs.getString(kWhatsNewSeenVersionKey), '1.4.4');
+     final gate = WhatsNewGate(prefs);
+-    expect(gate.due('1.5.0', build: 14056, upgraded: true), isNotNull,
++    expect(gate.due('1.5.0', build: 14057, upgraded: true), isNotNull,
+         reason: 'reabrir no cuenta como la vez tras actualizar');
+   });
+ }
+diff --git a/test/whats_new/whats_new_entries_test.dart b/test/whats_new/whats_new_entries_test.dart
+--- a/test/whats_new/whats_new_entries_test.dart
++++ b/test/whats_new/whats_new_entries_test.dart
+@@ -27,14 +27,14 @@
+     final ids = whatsNewReleases.map((r) => '${r.version}+${r.build}').toList();
+     expect(ids.toSet(), hasLength(ids.length));
+     expect(whatsNewReleases.first.version, '1.5.0');
+-    expect(whatsNewReleases.first.build, 14056);
++    expect(whatsNewReleases.first.build, 14057);
+     expect(whatsNewLatest, same(whatsNewReleases.first));
+-    expect(whatsNewForBuild('1.5.0', 14056), same(whatsNewReleases.first));
+-    expect(whatsNewForBuild('1.5.0', 14055), isNull);
++    expect(whatsNewForBuild('1.5.0', 14057), same(whatsNewReleases.first));
++    expect(whatsNewForBuild('1.5.0', 14056), isNull);
+   });
+ 
+-  test('1.5.0 build 14056: nuestros destacados y arreglos', () {
+-    final release = whatsNewForBuild('1.5.0', 14056)!;
++  test('1.5.0 build 14057: nuestros destacados y arreglos', () {
++    final release = whatsNewForBuild('1.5.0', 14057)!;
+     expect(release.highlights.length, 3);
+     expect(release.fixes.length, inInclusiveRange(1, 5));
+     final texts = [
+diff --git a/test/hook_context_test.dart b/test/hook_context_test.dart
+--- a/test/hook_context_test.dart
++++ b/test/hook_context_test.dart
+@@ -65,7 +65,7 @@
+         '$_skill';
+     final split = splitHookContext(raw);
+     expect(split.visible, 'Pregunta');
+-    expect(split.blocks.map((b) => b.label).toList(), ['甲', '注入内容', '技能提示·自动']);
++    expect(split.blocks.map((b) => b.label).toList(), ['甲', '', '技能提示·自动']);
+     expect(split.blocks[0].kind, HookContextKind.hook);
+     expect(split.blocks[2].kind, HookContextKind.skill);
+   });
+@@ -91,7 +91,7 @@
+     final blocks = appendedContextBlocks(raw);
+     expect(
+       blocks.map((b) => b.label).toList(),
+-      ['记忆上下文', '插件上下文', '技能提示'],
++      ['', '', '技能提示'],
+     );
+     expect(blocks[0].kind, HookContextKind.memory);
+     expect(blocks[0].text, 'recuerdo viejo');
