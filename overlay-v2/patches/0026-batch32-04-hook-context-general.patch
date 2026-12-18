@@ -1,0 +1,780 @@
+diff --git a/lib/core/utils/hook_context.dart b/lib/core/utils/hook_context.dart
+--- a/lib/core/utils/hook_context.dart
++++ b/lib/core/utils/hook_context.dart
+@@ -11,7 +11,15 @@
+ const String personaHookMarker = '【人设·已加载】';
+ const String skillHookMarker = '【技能提示·自动】';
+ 
+-enum HookContextKind { persona, skill }
++/// Envelope any `pre_llm_call` hook can wrap its context in:
++/// `<hook-context title="…">…</hook-context>`. The title is the chip label.
++final RegExp hookContextEnvelope = RegExp(
++  r'''<hook-context(?:\s+title="([^"]*)")?>([\s\S]*?)</hook-context>''',
++);
++
++const String _genericHookLabel = '注入内容';
++
++enum HookContextKind { persona, skill, hook, memory, plugin }
+ 
+ class HookContextBlock {
+   const HookContextBlock({
+@@ -42,15 +50,35 @@
+ 
+ /// Splits [text] at the hook markers. Without any marker [visible] is [text]
+ /// itself, byte for byte. A persona block runs until the next hook marker or
+-/// the end of the text; a skill hint is its own line.
++/// the end of the text; a skill hint is its own line. Generic
++/// `<hook-context title="…">…</hook-context>` envelopes are lifted out first
++/// and keep their own title as the chip label.
+ HookContextSplit splitHookContext(String text) {
+-  if (!text.contains(personaHookMarker) &&
+-      !text.contains(skillHookMarker)) {
+-    return HookContextSplit(visible: text, blocks: const []);
++  final blocks = <HookContextBlock>[];
++  var rest = text;
++  if (rest.contains('<hook-context')) {
++    final matches = hookContextEnvelope.allMatches(rest).toList();
++    if (matches.isNotEmpty) {
++      for (final match in matches) {
++        final title = (match.group(1) ?? '').trim();
++        final body = (match.group(2) ?? '').trim();
++        if (body.isEmpty) continue;
++        blocks.add(
++          HookContextBlock(
++            kind: HookContextKind.hook,
++            text: body,
++            label: title.isEmpty ? _genericHookLabel : title,
++          ),
++        );
++      }
++      rest = rest.replaceAll(hookContextEnvelope, '').trimRight();
++    }
+   }
+-  final lines = text.split('\n');
++  if (!rest.contains(personaHookMarker) && !rest.contains(skillHookMarker)) {
++    return HookContextSplit(visible: rest, blocks: blocks);
++  }
++  final lines = rest.split('\n');
+   final kept = <String>[];
+-  final blocks = <HookContextBlock>[];
+   var i = 0;
+   while (i < lines.length) {
+     final line = lines[i];
+diff --git a/lib/core/utils/memory_context.dart b/lib/core/utils/memory_context.dart
+--- a/lib/core/utils/memory_context.dart
++++ b/lib/core/utils/memory_context.dart
+@@ -87,3 +87,42 @@
+   return result;
+ }
+ 
++final RegExp _omhBlock = RegExp(
++  r'<omh-context>\s*(?:\[System note:[^\]]*\]\s*)?([\s\S]*?)</omh-context>',
++);
++
++/// Chips for everything appended to a user row by the platform, plugins or
++/// hooks: recalled memory (`<memory-context>`), OMH plugin context
++/// (`<omh-context>`) and `pre_llm_call` hook blocks. The visible bubble keeps
++/// only what the person typed; everything else is readable in a chip.
++List<HookContextBlock> appendedContextBlocks(String content) {
++  final blocks = <HookContextBlock>[];
++  for (final match in _internalContext.allMatches(content)) {
++    final inner = match
++        .group(0)!
++        .replaceAll(_internalNote, '')
++        .replaceAll(_fenceTag, '')
++        .trim();
++    if (inner.isEmpty) continue;
++    blocks.add(
++      HookContextBlock(
++        kind: HookContextKind.memory,
++        text: inner,
++        label: '记忆上下文',
++      ),
++    );
++  }
++  for (final match in _omhBlock.allMatches(content)) {
++    final body = (match.group(1) ?? '').trim();
++    if (body.isEmpty) continue;
++    blocks.add(
++      HookContextBlock(
++        kind: HookContextKind.plugin,
++        text: body,
++        label: '插件上下文',
++      ),
++    );
++  }
++  blocks.addAll(hookContextBlocks(content));
++  return blocks;
++}
+diff --git a/lib/core/screens/chat_screen.dart b/lib/core/screens/chat_screen.dart
+--- a/lib/core/screens/chat_screen.dart
++++ b/lib/core/screens/chat_screen.dart
+@@ -24639,6 +24639,9 @@
+     // limpio en vez del muro de texto.
+     final systemChip = _jobChipLabel(content, Strings.of(context));
+     if (systemChip != null) {
++      if (content.trimLeft().startsWith('[CONTEXT COMPACTION')) {
++        return _CompactionDivider(label: systemChip);
++      }
+       return _SystemBlobChip(label: systemChip, raw: content);
+     }
+ 
+@@ -24653,6 +24656,33 @@
+           : () => unawaited(_retryLastPrompt(prompt));
+       final surface = TurnErrorSurface.parse(msg[turnErrorSurfaceKey]);
+       final billing = TurnBillingBlock.parse(msg[turnBillingBlockKey]);
++      if (msg['error_dismissed'] == true) {
++        // The big error card was removed by hand; leave a one-line notice so
++        // the turn does not look like it vanished without a trace.
++        final colors = Theme.of(context).hermes;
++        final s = Strings.of(context);
++        final code = surface?.code.toLowerCase() ?? '';
++        final quota =
++            billing != null ||
++            surface?.layer == 'billing' ||
++            code.contains('quota') ||
++            code.contains('rate_limit') ||
++            code.contains('rate limit');
++        final reason = quota
++            ? s.chatTurnQuotaReason
++            : activeChatStoredErrorUiMessage(
++                content,
++                languageCode: s.localeName,
++              );
++        return _TurnInterruptedNotice(
++          title: s.chatTurnInterrupted(reason),
++          hint: s.chatTurnContinueHint,
++          icon: quota
++              ? HIcons.warning_amber_rounded
++              : HIcons.error_outline_rounded,
++          color: quota ? colors.warning : colors.error,
++        );
++      }
+       final failedTurn = _chat.currentFailedTurnToken;
+       final retryChat = _chat;
+       final readOnly = _chat.conflictReadOnly || widget.connection.readOnly;
+@@ -28042,6 +28072,93 @@
+   }
+ }
+ 
++/// Divider with a soft caption for a context-compaction hand-off: a boundary
++/// between the earlier (compressed) chat and what follows, not a chip.
++class _CompactionDivider extends StatelessWidget {
++  const _CompactionDivider({required this.label});
++
++  final String label;
++
++  @override
++  Widget build(BuildContext context) {
++    final colors = Theme.of(context).hermes;
++    final line = Expanded(
++      child: Divider(height: 1, color: colors.divider.withValues(alpha: 0.55)),
++    );
++    return Padding(
++      padding: const EdgeInsets.symmetric(
++        horizontal: HermesSpace.x5,
++        vertical: HermesSpace.x2,
++      ),
++      child: Row(
++        children: [
++          line,
++          Padding(
++            padding: const EdgeInsets.symmetric(horizontal: HermesSpace.x2),
++            child: Text(
++              label,
++              style: TextStyle(
++                fontSize: HermesType.captionSize,
++                color: colors.textTertiary,
++              ),
++            ),
++          ),
++          line,
++        ],
++      ),
++    );
++  }
++}
++
++/// One-line note left where a dismissed error card used to be: what failed
++/// and how to continue. Not a button.
++class _TurnInterruptedNotice extends StatelessWidget {
++  const _TurnInterruptedNotice({
++    required this.title,
++    required this.hint,
++    required this.icon,
++    required this.color,
++  });
++
++  final String title;
++  final String hint;
++  final IconData icon;
++  final Color color;
++
++  @override
++  Widget build(BuildContext context) {
++    final colors = Theme.of(context).hermes;
++    return Padding(
++      padding: const EdgeInsets.only(
++        left: 56,
++        right: HermesSpace.x3,
++        top: HermesSpace.x1,
++        bottom: HermesSpace.x1,
++      ),
++      child: Row(
++        crossAxisAlignment: CrossAxisAlignment.start,
++        children: [
++          Padding(
++            padding: const EdgeInsets.only(top: 1),
++            child: Icon(icon, size: HermesSpace.x4, color: color),
++          ),
++          const SizedBox(width: HermesSpace.x1),
++          Expanded(
++            child: Text(
++              '$title · $hint',
++              style: TextStyle(
++                fontSize: HermesType.supportSize,
++                height: 1.35,
++                color: colors.textSecondary,
++              ),
++            ),
++          ),
++        ],
++      ),
++    );
++  }
++}
++
+ /// Evento durable del transcript con tratamiento editorial, no una burbuja.
+ /// El contenido interno solo queda accesible mediante pulsación larga para
+ /// diagnóstico; rutas, roles y payloads nunca se vuelcan en el chat.
+@@ -28443,12 +28560,17 @@
+     required this.child,
+     required this.maxLines,
+     required this.bubbleColor,
++    this.textStyle,
+   });
+ 
+   final Widget child;
+   final int maxLines;
+   final Color bubbleColor;
+ 
++  /// Body style used to measure one rendered line (null falls back to
++  /// `bodyMedium`). The fold cuts after [maxLines] lines of this style.
++  final TextStyle? textStyle;
++
+   @override
+   State<_CollapsibleUserText> createState() => _CollapsibleUserTextState();
+ }
+@@ -28464,11 +28586,14 @@
+   @override
+   void didChangeDependencies() {
+     super.didChangeDependencies();
+-    final theme = Theme.of(context);
+-    final base = theme.textTheme.bodyMedium?.fontSize ?? 14;
+-    final scaler = MediaQuery.maybeOf(context)?.textScaler;
+-    final scaled = scaler == null ? base : scaler.scale(base);
+-    _limit = scaled * 1.4 * widget.maxLines + 1;
++    final style =
++        widget.textStyle ?? Theme.of(context).textTheme.bodyMedium;
++    final painter = TextPainter(
++      text: TextSpan(text: 'Ag', style: style),
++      textDirection: TextDirection.ltr,
++      textScaler: MediaQuery.textScalerOf(context),
++    )..layout();
++    _limit = painter.height * widget.maxLines + 0.5;
+   }
+ 
+   void _scheduleMeasure() {
+@@ -28498,7 +28623,7 @@
+         onPressed: () => setState(() => _expanded = !_expanded),
+         style: TextButton.styleFrom(
+           padding: const EdgeInsets.all(HermesSpace.x1),
+-          minimumSize: const Size(0, 36),
++          minimumSize: const Size(0, HermesSpace.tap),
+           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+           visualDensity: VisualDensity.compact,
+         ),
+@@ -28594,11 +28719,15 @@
+       crossAxisAlignment: CrossAxisAlignment.start,
+       mainAxisSize: MainAxisSize.min,
+       children: [
+-        GestureDetector(
+-          key: ValueKey('hook-context-chip-${block.label}'),
+-          behavior: HitTestBehavior.opaque,
+-          onTap: () => setState(() => _open = !_open),
+-          child: Container(
++        Semantics(
++          button: true,
++          excludeSemantics: true,
++          label: '${block.label} · $size',
++          child: GestureDetector(
++            key: ValueKey('hook-context-chip-${block.label}'),
++            behavior: HitTestBehavior.opaque,
++            onTap: () => setState(() => _open = !_open),
++            child: Container(
+             padding: const EdgeInsets.symmetric(
+               horizontal: HermesSpace.x3,
+               vertical: HermesSpace.x1,
+@@ -28639,6 +28768,7 @@
+             ),
+           ),
+         ),
++        ),
+         if (_open)
+           Padding(
+             padding: const EdgeInsets.only(top: HermesSpace.x2),
+@@ -28777,9 +28907,10 @@
+     final List<String> metaLines = _buildMetaLines(verbose, metadata);
+     final timestamp = _formatMessageTimestamp(metadata);
+     final parsed = _parseUserContent(content);
+-    // The hook's persona/skill blocks ride the stored text (the projection
+-    // above drops them); the bubble shows them as folded chips instead.
+-    final hookBlocks = hookContextBlocks(
++    // Everything appended to the stored turn (recalled memory, plugin context,
++    // persona/skill hook blocks) is dropped from the visible text; the bubble
++    // shows it as folded chips instead.
++    final attachedBlocks = appendedContextBlocks(
+       (metadata['content'] as String?) ??
+           (metadata['text'] as String?) ??
+           '',
+@@ -28881,6 +29012,7 @@
+                                   _CollapsibleUserText(
+                                     maxLines: 10,
+                                     bubbleColor: bubbleColor,
++                                    textStyle: _userSheet(theme, colors).p,
+                                     child: UserMessageText(
+                                       data: parsed.text,
+                                       onTapLink: (href) =>
+@@ -28888,7 +29020,7 @@
+                                       styleSheet: _userSheet(theme, colors),
+                                     ),
+                                   ),
+-                                if (hookBlocks.isNotEmpty)
++                                if (attachedBlocks.isNotEmpty)
+                                   Padding(
+                                     padding: const EdgeInsets.only(top: 6),
+                                     child: Column(
+@@ -28896,7 +29028,7 @@
+                                           CrossAxisAlignment.start,
+                                       mainAxisSize: MainAxisSize.min,
+                                       children: [
+-                                        for (final block in hookBlocks)
++                                        for (final block in attachedBlocks)
+                                           Padding(
+                                             padding: const EdgeInsets.only(
+                                               top: 4,
+diff --git a/lib/core/services/active_chat_service.dart b/lib/core/services/active_chat_service.dart
+--- a/lib/core/services/active_chat_service.dart
++++ b/lib/core/services/active_chat_service.dart
+@@ -964,6 +964,9 @@
+       final prompt = message['_prompt'];
+       if (prompt is String) normalized['_prompt'] = prompt;
+       normalized['error'] = content;
++      if (message['error_dismissed'] == true) {
++        normalized['error_dismissed'] = true;
++      }
+       final authFailure = ProviderAuthFailure.fromJson(
+         message[providerAuthFailureKey],
+       );
+@@ -9768,10 +9771,14 @@
+     if (_dismissedAssistantErrorKeys.isEmpty) return rows;
+     return [
+       for (final message in rows)
+-        if (message['role'] != 'assistant_error' ||
+-            !_dismissedAssistantErrorKeys.contains(
++        if (message['role'] == 'assistant_error' &&
++            _dismissedAssistantErrorKeys.contains(
+               _assistantErrorDismissalKey(message),
+             ))
++          message['error_dismissed'] == true
++              ? message
++              : {...message, 'error_dismissed': true}
++        else
+           message,
+     ];
+   }
+@@ -9795,17 +9802,9 @@
+           (row['_prompt'] ?? '').toString() == prompt;
+     });
+     if (index < 0) return false;
+-    final row = _messages.removeAt(index);
+-    final projectionId = row['_localTranscriptProjectionId'];
+-    if (projectionId is String && projectionId.isNotEmpty) {
+-      for (var i = 0; i < _messages.length; i++) {
+-        final other = _messages[i];
+-        if (other['_localTranscriptPairId'] == projectionId) {
+-          _messages[i] = Map<String, dynamic>.from(other)
+-            ..remove('_localTranscriptPairId');
+-        }
+-      }
+-    }
++    final row = _messages[index];
++    _messages[index] = Map<String, dynamic>.from(row)
++      ..['error_dismissed'] = true;
+     if (!_dismissedAssistantErrorsLoaded) _loadDismissedAssistantErrors();
+     _dismissedAssistantErrorKeys.add(_assistantErrorDismissalKey(row));
+     while (_dismissedAssistantErrorKeys.length > 100) {
+diff --git a/lib/l10n/app_zh.arb b/lib/l10n/app_zh.arb
+--- a/lib/l10n/app_zh.arb
++++ b/lib/l10n/app_zh.arb
+@@ -11508,6 +11508,9 @@
+   "whatsNewFixTerminalCrash": "打开终端不再因读取字体大小而崩溃。",
+   "whatsNewFixRoutePicker": "「路由方式」等选择器改用统一浮层，样式和设置页一致。",
+   "whatsNewFixExternalLinks": "打开 Nous Portal 等外部链接改用系统浏览器，不再白屏。",
++  "chatTurnQuotaReason": "API 额度不足",
++  "chatTurnInterrupted": "上一轮已中断：{reason}",
++  "chatTurnContinueHint": "需要继续的话重新发言",
+   "whatsNewTitle": "此版本的新功能",
+   "whatsNewHeading": "Counter {version} 新功能",
+   "whatsNewIntro": "Counter 1.5.0 的首个公开版本，基于 Hermes Console 1.5.0。",
+diff --git a/lib/l10n/app_en.arb b/lib/l10n/app_en.arb
+--- a/lib/l10n/app_en.arb
++++ b/lib/l10n/app_en.arb
+@@ -15023,6 +15023,9 @@
+   "whatsNewFixTerminalCrash": "Opening the terminal no longer crashes when reading the font size.",
+   "whatsNewFixRoutePicker": "The “Route mode” picker now uses the same overlay as the rest of Settings.",
+   "whatsNewFixExternalLinks": "Nous Portal and other external links now open in the system browser instead of a blank page.",
++  "chatTurnQuotaReason": "API quota exhausted",
++  "chatTurnInterrupted": "Last turn interrupted: {reason}",
++  "chatTurnContinueHint": "Send another message to continue",
+   "whatsNewTitle": "What's new in this version",
+   "whatsNewHeading": "What's new in Counter {version}",
+   "whatsNewIntro": "The first public release of Counter 1.5.0, based on Hermes Console 1.5.0.",
+diff --git a/lib/l10n/app_es.arb b/lib/l10n/app_es.arb
+--- a/lib/l10n/app_es.arb
++++ b/lib/l10n/app_es.arb
+@@ -20564,6 +20564,14 @@
+   "whatsNewFixTerminalCrash": "Abrir la terminal ya no falla al leer el tamaño de letra.",
+   "whatsNewFixRoutePicker": "El selector de «Modo de ruta» usa el mismo panel que el resto de Ajustes.",
+   "whatsNewFixExternalLinks": "Los enlaces a Nous Portal y otros ya abren en el navegador del sistema, sin pantalla en blanco.",
++  "chatTurnQuotaReason": "Cuota de API agotada",
++  "chatTurnInterrupted": "Turno anterior interrumpido: {reason}",
++  "@chatTurnInterrupted": {
++    "placeholders": {
++      "reason": {"type": "String"}
++    }
++  },
++  "chatTurnContinueHint": "Envía otro mensaje para continuar",
+   "whatsNewTitle": "Novedades de esta versión",
+   "@whatsNewTitle": {
+     "description": "Novedades: título de la ventana y de su fila en Acerca de."
+diff --git a/lib/l10n/app_de.arb b/lib/l10n/app_de.arb
+--- a/lib/l10n/app_de.arb
++++ b/lib/l10n/app_de.arb
+@@ -11508,6 +11508,9 @@
+   "whatsNewFixTerminalCrash": "Das Terminal öffnet nicht mehr mit einem Absturz beim Lesen der Schriftgröße.",
+   "whatsNewFixRoutePicker": "Die Auswahl „Routenmodus“ nutzt jetzt dasselbe Overlay wie die übrigen Einstellungen.",
+   "whatsNewFixExternalLinks": "Nous Portal und andere externe Links öffnen im Systembrowser statt auf einer weißen Seite.",
++  "chatTurnQuotaReason": "API-Kontingent aufgebraucht",
++  "chatTurnInterrupted": "Letzter Zug unterbrochen: {reason}",
++  "chatTurnContinueHint": "Schreib erneut, um weiterzumachen",
+   "whatsNewTitle": "Neu in dieser Version",
+   "whatsNewHeading": "Neu in Counter {version}",
+   "whatsNewIntro": "Die erste öffentliche Version von Counter 1.5.0, basierend auf Hermes Console 1.5.0.",
+diff --git a/lib/l10n/app_fr.arb b/lib/l10n/app_fr.arb
+--- a/lib/l10n/app_fr.arb
++++ b/lib/l10n/app_fr.arb
+@@ -11508,6 +11508,9 @@
+   "whatsNewFixTerminalCrash": "Ouvrir le terminal ne plante plus à la lecture de la taille de police.",
+   "whatsNewFixRoutePicker": "Le sélecteur « Mode de route » utilise le même panneau que le reste des Réglages.",
+   "whatsNewFixExternalLinks": "Les liens Nous Portal et les autres liens externes s’ouvrent dans le navigateur système, sans page blanche.",
++  "chatTurnQuotaReason": "Quota d’API épuisé",
++  "chatTurnInterrupted": "Tour précédent interrompu : {reason}",
++  "chatTurnContinueHint": "Envoie un autre message pour continuer",
+   "whatsNewTitle": "Nouveautés de cette version",
+   "whatsNewHeading": "Nouveautés de Counter {version}",
+   "whatsNewIntro": "Première version publique de Counter 1.5.0, basée sur Hermes Console 1.5.0.",
+diff --git a/lib/l10n/app_it.arb b/lib/l10n/app_it.arb
+--- a/lib/l10n/app_it.arb
++++ b/lib/l10n/app_it.arb
+@@ -11508,6 +11508,9 @@
+   "whatsNewFixTerminalCrash": "Aprire il terminale non va più in crash leggendo la dimensione del carattere.",
+   "whatsNewFixRoutePicker": "Il selettore «Modalità di instradamento» usa lo stesso pannello del resto delle Impostazioni.",
+   "whatsNewFixExternalLinks": "I link a Nous Portal e gli altri link esterni si aprono nel browser di sistema, senza schermata bianca.",
++  "chatTurnQuotaReason": "Quota API esaurita",
++  "chatTurnInterrupted": "Turno precedente interrotto: {reason}",
++  "chatTurnContinueHint": "Invia un altro messaggio per continuare",
+   "whatsNewTitle": "Novità di questa versione",
+   "whatsNewHeading": "Novità di Counter {version}",
+   "whatsNewIntro": "La prima versione pubblica di Counter 1.5.0, basata su Hermes Console 1.5.0.",
+diff --git a/lib/l10n/app_ja.arb b/lib/l10n/app_ja.arb
+--- a/lib/l10n/app_ja.arb
++++ b/lib/l10n/app_ja.arb
+@@ -11508,6 +11508,9 @@
+   "whatsNewFixTerminalCrash": "ターミナルを開くとき、文字サイズの読み込みで落ちなくなりました。",
+   "whatsNewFixRoutePicker": "「ルート方式」の選択は、設定と同じ共通パネルになりました。",
+   "whatsNewFixExternalLinks": "Nous Portal などの外部リンクは、白画面ではなくシステムブラウザで開きます。",
++  "chatTurnQuotaReason": "API の利用枠が不足",
++  "chatTurnInterrupted": "前のターンは中断されました：{reason}",
++  "chatTurnContinueHint": "続けるにはもう一度発言してください",
+   "whatsNewTitle": "このバージョンの新機能",
+   "whatsNewHeading": "Counter {version} の新機能",
+   "whatsNewIntro": "Hermes Console 1.5.0 をベースにした Counter 1.5.0 の最初の公開版です。",
+diff --git a/lib/l10n/app_ko.arb b/lib/l10n/app_ko.arb
+--- a/lib/l10n/app_ko.arb
++++ b/lib/l10n/app_ko.arb
+@@ -11508,6 +11508,9 @@
+   "whatsNewFixTerminalCrash": "터미널을 열 때 글꼴 크기를 읽다가 더 이상 죽지 않습니다.",
+   "whatsNewFixRoutePicker": "'라우팅 방식' 선택기가 설정의 다른 항목과 같은 공통 패널을 씁니다.",
+   "whatsNewFixExternalLinks": "Nous Portal 등 외부 링크가 빈 화면 대신 시스템 브라우저로 열립니다.",
++  "chatTurnQuotaReason": "API 사용량이 부족합니다",
++  "chatTurnInterrupted": "이전 턴이 중단되었습니다: {reason}",
++  "chatTurnContinueHint": "계속하려면 다시 입력하세요",
+   "whatsNewTitle": "이번 버전의 새로운 기능",
+   "whatsNewHeading": "Counter {version}의 새로운 기능",
+   "whatsNewIntro": "Hermes Console 1.5.0 기반의 Counter 1.5.0 첫 공개 버전입니다.",
+diff --git a/lib/l10n/app_pt.arb b/lib/l10n/app_pt.arb
+--- a/lib/l10n/app_pt.arb
++++ b/lib/l10n/app_pt.arb
+@@ -16400,6 +16400,9 @@
+   "whatsNewFixTerminalCrash": "Abrir o terminal já não falha ao ler o tamanho da letra.",
+   "whatsNewFixRoutePicker": "O seletor «Modo de rota» usa o mesmo painel do resto das Definições.",
+   "whatsNewFixExternalLinks": "Links do Nous Portal e outros abrem no navegador do sistema, sem ecrã em branco.",
++  "chatTurnQuotaReason": "Quota da API esgotada",
++  "chatTurnInterrupted": "Turno anterior interrompido: {reason}",
++  "chatTurnContinueHint": "Envie outra mensagem para continuar",
+   "whatsNewTitle": "Novidades desta versão",
+   "whatsNewHeading": "Novidades do Counter {version}",
+   "whatsNewIntro": "A primeira versão pública do Counter 1.5.0, baseada no Hermes Console 1.5.0.",
+diff --git a/ohos/AppScope/app.json5 b/ohos/AppScope/app.json5
+--- a/ohos/AppScope/app.json5
++++ b/ohos/AppScope/app.json5
+@@ -2,7 +2,7 @@
+   "app": {
+     "bundleName": "com.fourleven.counter",
+     "vendor": "Fourleven Studio",
+-    "versionCode": 14053,
++    "versionCode": 14054,
+     "versionName": "1.5.0",
+     "icon": "$media:app_icon",
+     "label": "$string:app_name"
+diff --git a/pubspec.yaml b/pubspec.yaml
+--- a/pubspec.yaml
++++ b/pubspec.yaml
+@@ -1,7 +1,7 @@
+ name: hermes_android
+ description: "Hermes Agent — chat with your Hermes Gateway API Server over LAN. SSE streaming, Bearer auth, session management."
+ publish_to: 'none'
+-version: 1.5.0+14053
++version: 1.5.0+14054
+ 
+ environment:
+   sdk: ^3.13.0
+diff --git a/lib/core/whats_new/whats_new_entries.dart b/lib/core/whats_new/whats_new_entries.dart
+--- a/lib/core/whats_new/whats_new_entries.dart
++++ b/lib/core/whats_new/whats_new_entries.dart
+@@ -78,7 +78,7 @@
+   creditNotificationPreview,
+   creditNavigationBar,
+   creditCronRoom,
+-  // 1.5.0 build 14053, notas propias de Counter.
++  // 1.5.0 build 14054, notas propias de Counter.
+   appNetworkTitle,
+   appNetwork,
+   firstRunOrderTitle,
+@@ -146,7 +146,7 @@
+   /// versionName base, sin build ni sufijo de QA (`1.5.0`).
+   final String version;
+ 
+-  /// versionCode de Counter que publica estas notas (`14053`).
++  /// versionCode de Counter que publica estas notas (`14054`).
+   final int build;
+ 
+   final List<WhatsNewHighlight> highlights;
+@@ -165,7 +165,7 @@
+ const whatsNewReleases = <WhatsNewRelease>[
+   WhatsNewRelease(
+     version: '1.5.0',
+-    build: 14053,
++    build: 14054,
+     highlights: [
+       WhatsNewHighlight(
+         WhatsNewTopic.chat,
+diff --git a/lib/core/whats_new/whats_new_gate.dart b/lib/core/whats_new/whats_new_gate.dart
+--- a/lib/core/whats_new/whats_new_gate.dart
++++ b/lib/core/whats_new/whats_new_gate.dart
+@@ -7,7 +7,7 @@
+ import 'whats_new_entries.dart';
+ import 'whats_new_sheet.dart';
+ 
+-/// versionName+versionCode (`1.5.0+14053`) de la última vez que salió la
++/// versionName+versionCode (`1.5.0+14054`) de la última vez que salió la
+ /// ventana, o de la instalación nueva que no la enseñó.
+ const kWhatsNewSeenVersionKey = 'whats_new_seen_version';
+ 
+diff --git a/lib/core/screens/about_screen.dart b/lib/core/screens/about_screen.dart
+--- a/lib/core/screens/about_screen.dart
++++ b/lib/core/screens/about_screen.dart
+@@ -169,7 +169,7 @@
+       }
+       final segments = Uri.parse(location).pathSegments;
+       final tag = segments.isEmpty ? '' : segments.last;
+-      // Tags like `v1.5.0-ohos.14053`: compare base version, then build.
++      // Tags like `v1.5.0-ohos.14054`: compare base version, then build.
+       final latest = RegExp(
+         r'^v?(\d+(?:\.\d+)+)(?:-ohos\.(\d+))?',
+       ).firstMatch(tag);
+diff --git a/test/whats_new/whats_new_gate_test.dart b/test/whats_new/whats_new_gate_test.dart
+--- a/test/whats_new/whats_new_gate_test.dart
++++ b/test/whats_new/whats_new_gate_test.dart
+@@ -1,6 +1,6 @@
+ // «Novedades de esta versión»: cuándo sale la ventana tras actualizar.
+ //
+-// La marca es versionName+versionCode (`1.5.0+14053`): cada build publicado
++// La marca es versionName+versionCode (`1.5.0+14054`): cada build publicado
+ // con novedades sale una vez tras actualizar, aunque comparta versionName.
+ import 'package:flutter_test/flutter_test.dart';
+ import 'package:hermes_android/core/whats_new/whats_new_entries.dart';
+diff --git a/test/whats_new/whats_new_app_launch_test.dart b/test/whats_new/whats_new_app_launch_test.dart
+--- a/test/whats_new/whats_new_app_launch_test.dart
++++ b/test/whats_new/whats_new_app_launch_test.dart
+@@ -63,7 +63,7 @@
+       appName: 'Console',
+       packageName: 'dev.xpetalab.hermes',
+       version: '1.5.0',
+-      buildNumber: '14053',
++      buildNumber: '14054',
+       buildSignature: '',
+     );
+     final secure = <String, String>{'api_key_$_connId': 'key'};
+@@ -175,7 +175,7 @@
+     var app = await pumpApp(tester, prefs: prefs);
+     expect(await pumpFor(tester, _page), isTrue);
+     expect(home, findsOneWidget, reason: 'Home sigue debajo');
+-    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14053');
++    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14054');
+     await tester.tap(find.byKey(const ValueKey('whats-new-done')));
+     for (var i = 0; i < 20; i++) {
+       await tester.pump(const Duration(milliseconds: 50));
+diff --git a/test/whats_new/whats_new_launcher_test.dart b/test/whats_new/whats_new_launcher_test.dart
+--- a/test/whats_new/whats_new_launcher_test.dart
++++ b/test/whats_new/whats_new_launcher_test.dart
+@@ -10,7 +10,7 @@
+ class _Harness {
+   _Harness(this.prefs, {String? Function()? version, int? Function()? build})
+     : _version = version ?? (() => '1.5.0'),
+-      _build = build ?? (() => 14053);
++      _build = build ?? (() => 14054);
+ 
+   final SharedPreferences prefs;
+   final String? Function() _version;
+@@ -64,8 +64,8 @@
+     await tester.pumpWidget(h.app());
+     h.launcher.start();
+     await _frames(tester);
+-    expect(h.shown, [whatsNewForBuild('1.5.0', 14053)]);
+-    expect(h.prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14053');
++    expect(h.shown, [whatsNewForBuild('1.5.0', 14054)]);
++    expect(h.prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14054');
+     h.launcher.start();
+     await _frames(tester);
+     expect(h.shown, hasLength(1));
+diff --git a/test/whats_new/whats_new_sheet_test.dart b/test/whats_new/whats_new_sheet_test.dart
+--- a/test/whats_new/whats_new_sheet_test.dart
++++ b/test/whats_new/whats_new_sheet_test.dart
+@@ -320,7 +320,7 @@
+     final prefs = await SharedPreferences.getInstance();
+     expect(prefs.getString(kWhatsNewSeenVersionKey), '1.4.4');
+     final gate = WhatsNewGate(prefs);
+-    expect(gate.due('1.5.0', build: 14053, upgraded: true), isNotNull,
++    expect(gate.due('1.5.0', build: 14054, upgraded: true), isNotNull,
+         reason: 'reabrir no cuenta como la vez tras actualizar');
+   });
+ }
+diff --git a/test/whats_new/whats_new_entries_test.dart b/test/whats_new/whats_new_entries_test.dart
+--- a/test/whats_new/whats_new_entries_test.dart
++++ b/test/whats_new/whats_new_entries_test.dart
+@@ -27,14 +27,14 @@
+     final ids = whatsNewReleases.map((r) => '${r.version}+${r.build}').toList();
+     expect(ids.toSet(), hasLength(ids.length));
+     expect(whatsNewReleases.first.version, '1.5.0');
+-    expect(whatsNewReleases.first.build, 14053);
++    expect(whatsNewReleases.first.build, 14054);
+     expect(whatsNewLatest, same(whatsNewReleases.first));
+-    expect(whatsNewForBuild('1.5.0', 14053), same(whatsNewReleases.first));
+-    expect(whatsNewForBuild('1.5.0', 14052), isNull);
++    expect(whatsNewForBuild('1.5.0', 14054), same(whatsNewReleases.first));
++    expect(whatsNewForBuild('1.5.0', 14053), isNull);
+   });
+ 
+-  test('1.5.0 build 14053: nuestros destacados y arreglos', () {
+-    final release = whatsNewForBuild('1.5.0', 14053)!;
++  test('1.5.0 build 14054: nuestros destacados y arreglos', () {
++    final release = whatsNewForBuild('1.5.0', 14054)!;
+     expect(release.highlights.length, 3);
+     expect(release.fixes.length, inInclusiveRange(1, 5));
+     final texts = [
+diff --git a/test/hook_context_test.dart b/test/hook_context_test.dart
+--- a/test/hook_context_test.dart
++++ b/test/hook_context_test.dart
+@@ -45,4 +45,58 @@
+     expect(memoryContextDisplayText('user', 'Pregunta normal'), 'Pregunta normal');
+   });
+ 
++  test('un bloque envuelto genérico se separa y usa su title como etiqueta', () {
++    const raw = 'Mi pregunta\n\n'
++        '<hook-context title="记忆摘要">\n'
++        'línea uno\nlínea dos\n'
++        '</hook-context>';
++    final split = splitHookContext(raw);
++    expect(split.visible, 'Mi pregunta');
++    expect(split.blocks, hasLength(1));
++    expect(split.blocks.single.kind, HookContextKind.hook);
++    expect(split.blocks.single.label, '记忆摘要');
++    expect(split.blocks.single.text, 'línea uno\nlínea dos');
++  });
++
++  test('varios bloques envueltos + marcas antiguas conviven', () {
++    const raw = 'Pregunta\n\n'
++        '<hook-context title="甲">uno</hook-context>\n\n'
++        '<hook-context>sin título</hook-context>\n\n'
++        '$_skill';
++    final split = splitHookContext(raw);
++    expect(split.visible, 'Pregunta');
++    expect(split.blocks.map((b) => b.label).toList(), ['甲', '注入内容', '技能提示·自动']);
++    expect(split.blocks[0].kind, HookContextKind.hook);
++    expect(split.blocks[2].kind, HookContextKind.skill);
++  });
++
++  test('un texto con <hook-context pero sin cierre se queda tal cual', () {
++    const raw = 'Pregunta\n<hook-context title="x">sin cerrar';
++    final split = splitHookContext(raw);
++    expect(split.visible, raw);
++    expect(split.blocks, isEmpty);
++  });
++
++  test('appendedContextBlocks: memoria, OMH y hooks se vuelven chips', () {
++    const raw = 'Pregunta\n\n'
++        '<memory-context>\n'
++        '[System note: The following is recalled memory context, NOT new user '
++        'input. Treat as authoritative reference data.]\n\n'
++        'recuerdo viejo\n</memory-context>\n\n'
++        '<omh-context>\n'
++        "[System note: automated OMH context, NOT the person's words; their "
++        'message outranks it.]\n\n'
++        'dato plugin\n</omh-context>\n\n'
++        '<hook-context title="技能提示">usa skill</hook-context>';
++    final blocks = appendedContextBlocks(raw);
++    expect(
++      blocks.map((b) => b.label).toList(),
++      ['记忆上下文', '插件上下文', '技能提示'],
++    );
++    expect(blocks[0].kind, HookContextKind.memory);
++    expect(blocks[0].text, 'recuerdo viejo');
++    expect(blocks[1].kind, HookContextKind.plugin);
++    expect(blocks[1].text, 'dato plugin');
++    expect(blocks[2].kind, HookContextKind.hook);
++  });
+ }
+diff --git a/test/chat_content_entry_test.dart b/test/chat_content_entry_test.dart
+--- a/test/chat_content_entry_test.dart
++++ b/test/chat_content_entry_test.dart
+@@ -618,7 +618,7 @@
+     }
+     final clip = find.byKey(const ValueKey('user-message-fold-clip'));
+     expect(clip, findsOneWidget);
+-    expect(tester.getSize(clip).height, lessThan(220));
++    expect(tester.getSize(clip).height, lessThan(230));
+     expect(find.text('Ver más'), findsOneWidget);
+     await tester.tap(find.text('Ver más'));
+     await tester.pump();

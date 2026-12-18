@@ -167,3 +167,19 @@
   upstream: 上游 whatsNew 按 versionName 只弹一次、条目抄上游 1.5.0 的 10 条亮点；检查更新只比前三段数字。
   drop_when: 上游自带按 build 的 novedades 与带 build 号的更新检查后回退。
   conflict_risk: whats_new_entries.dart、whats_new_gate.dart、whats_new_sheet.dart、about_screen.dart、lib/l10n/app_*.arb（9 个）、ohos/AppScope/app.json5、test/whats_new/*
+- id: batch32-04-hook-context-general
+  file: 0026-batch32-04-hook-context-general.patch
+  why: >-
+    04 包（14054）：钩子/附加上下文控件通用化 + 界面一致性收尾 + 中断提示。
+    hook_context 新增通用包封 `<hook-context title="…">…</hook-context>`（任何 pre_llm_call 钩子可用），
+    我们的 persona-and-skill-inject.py 输出改用包封（旧标记兼容）；memory_context 新增 appendedContextBlocks：
+    <memory-context> → 「记忆上下文」、<omh-context> → 「插件上下文」、钩子块 → 自己的 title，都从用户气泡里摘出来做成可展开小标签。
+    控件细修：长消息折叠按钮触控高度 36→HermesSpace.tap(48)、TextPainter 按实际正文行高算折叠边界；
+    钩子 chip 补 Semantics(button)；「先前对话已压缩」不再用胶囊，改居中分隔线小字（textTertiary），
+    其它系统摘要胶囊保持中性 surfaceVariant+textSecondary。
+    中断提示：assistant_error 卡片「移除」后不再凭空消失 —— 行保留并标 error_dismissed，原位渲染一行
+    _TurnInterruptedNotice（图标颜色区分：额度/限流 warning 琥珀；其它错误 error 红；文字 textSecondary），
+    文案「上一轮已中断：{原因} · 需要继续的话重新发言」。版本 14054，l10n 9 语补齐 chatTurn* 三键。
+  upstream: 上游无通用注入上下文包封；memory/omh 上下文直接被删无芯片；移除错误卡后一行不留；压缩交接是橙色系统胶囊。
+  drop_when: 上游按元数据区分注入上下文或提供同类中断/上下文控件时回退。
+  conflict_risk: hook_context.dart、memory_context.dart、chat_screen.dart、active_chat_service.dart、lib/l10n/app_*.arb（9 个）、version 文件、hook_context_test / chat_content_entry_test / whats_new 测试
