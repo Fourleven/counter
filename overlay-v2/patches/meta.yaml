@@ -135,7 +135,9 @@
     值走行内 value 样式（次要色），和下一个列表组之间留 `HermesSpace.x3` 间距，不再连成两块弧形卡；
     tsnet 诊断页里 ACL 模板盒子的圆角 12 也改用 `HermesRadius.control`。手动连接页的
     「选择内置节点里的设备」还用了 `showModalBottomSheet` + 原生 ListTile/绿色 Icons.circle（违反仓里的
-    no_bottom_sheet 契约）→ 换成 `showHermesOptions` + `HermesOption` 浮层列表。
+    no_bottom_sheet 契约）→ 换成 `showHermesOptions` + `HermesOption` 浮层列表。同一批把新加控件的间距/字号/圆角
+    都换成 `HermesSpace`/`HermesType`/`HermesRadius` 设计 token（钩子 chip、折叠按钮、隐私页、tsnet 页的分节标题用
+    `HermesSectionHeader`），不再写死数值，上游主题 token 改了能跟着走。
   upstream: 上游没有这两块控件；上游自己的选择器本来就走 HermesSelectField。
   drop_when: 随 0022 一起被上游同类实现替换。
-  conflict_risk: chat_screen.dart（_CollapsibleUserText / _HookContextChip 样式）、test/chat_content_entry_test.dart 名称、instance_edit_screen.dart（路由方式选择器）、tsnet_probe_screen.dart（ACL 盒圆角）
+  conflict_risk: chat_screen.dart（_CollapsibleUserText / _HookContextChip 样式）、test/chat_content_entry_test.dart 名称、instance_edit_screen.dart（路由方式选择器）、tsnet_probe_screen.dart（ACL 盒圆角+token）、manual_connect_page.dart（设备选择浮层）、privacy_screen.dart（间距 token）
