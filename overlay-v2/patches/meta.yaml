@@ -240,3 +240,21 @@
   upstream: 上游测试假客户端与 main.dart 导入的老问题。
   drop_when: 上游补好签名/导出后可回退。
   conflict_risk: test/widget_test.dart、lib/main.dart
+
+- id: batch37-10-layering-update-check
+  file: 0032-batch37-10-layering-update-check.patch
+  why: >-
+    10 包（14059）：「界面的分层与降噪」收口 + 自动检查更新。
+    ① 附加上下文 2 块以上合并为「注入内容 · N」入口（`_AttachedContextGroup`，可逐条展开）。
+    ② 工具行六态：只认结构化 `result.status` / `error_type`（`tool_outcome.dart`），
+    cancelled/denied 中性标题「已取消 / 已拒绝」，普通 permission denied 文本仍算失败。
+    ③ 移除错误卡保留行改角色 `assistant_error_dismissed`，不再被 `role == assistant_error` 逻辑当活错误。
+    ④ 中断提示与发送被拒行统一成全宽 `_InlineStatusRow`（18dp 侧边距），不再缩进成断节。
+    ⑤ 旧式「人设·已加载 / 技能提示·自动」标签不再写死中文，解析出空标签由 UI 本地化
+    （新增 chatContextPersona / chatContextSkill 9 语）。
+    ⑥ 自动检查更新：`app_update_check.dart` + 关于页开关（默认开）+ 启动时查 releases/latest，
+    发现新版弹提示带「打开」；`aboutAutoCheckUpdates(Sub)` 9 语。
+    ⑦ whatsNew 与版本号升到 14059；新增 tool_outcome / app_update_check 测试。
+  upstream: 上游无这几个控件分层/自动检查更新；后续可拆开提上游。
+  drop_when: 上游自带同类控件与更新检查后回退。
+  conflict_risk: chat_screen.dart、active_chat_service.dart、chat_event_cards.dart、chat_render_projection.dart、hook_context.dart、about_screen.dart、main.dart、whats_new*、lib/l10n/app_*.arb（9 个）、pubspec.yaml、ohos/AppScope/app.json5、多个测试

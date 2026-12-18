@@ -1,0 +1,3026 @@
+diff --git a/lib/core/utils/tool_outcome.dart b/lib/core/utils/tool_outcome.dart
+--- /dev/null
++++ b/lib/core/utils/tool_outcome.dart
+@@ -0,0 +1,42 @@
++/// Settled status of a tool call from a gateway `tool.complete` event.
++///
++/// Conservative on purpose: a user denial is only recognised from structured
++/// fields (`result.status` / `error_type`), never from free text such as
++/// "permission denied". Unknown shapes fall back to failed/completed.
++String toolOutcomeForEvent(Map<String, dynamic> event) {
++  final result = event['result'];
++  var status = '';
++  var errorType = '';
++  if (result is Map) {
++    status = (result['status'] ?? '').toString().trim().toLowerCase();
++    errorType = (result['error_type'] ?? '').toString().trim().toLowerCase();
++  }
++  final direct = (event['status'] ?? '').toString().trim().toLowerCase();
++  if (direct.isNotEmpty) status = direct;
++  if (status == 'cancelled' ||
++      status == 'canceled' ||
++      event['cancelled'] == true) {
++    return 'cancelled';
++  }
++  if (status == 'denied' ||
++      status == 'declined' ||
++      status == 'rejected' ||
++      errorType == 'approval_denied' ||
++      event['denied'] == true) {
++    return 'denied';
++  }
++  var failed = event['error'] == true;
++  if (!failed && result is Map) {
++    if (result['success'] == false || result['ok'] == false) {
++      failed = true;
++    } else if (result['error'] is String &&
++        (result['error'] as String).trim().isNotEmpty) {
++      failed = true;
++    } else if (result['exit_code'] is int &&
++        result['exit_code'] is! bool &&
++        result['exit_code'] != 0) {
++      failed = true;
++    }
++  }
++  return failed ? 'failed' : 'completed';
++}
+diff --git a/lib/core/services/app_update_check.dart b/lib/core/services/app_update_check.dart
+--- /dev/null
++++ b/lib/core/services/app_update_check.dart
+@@ -0,0 +1,73 @@
++import 'package:http/http.dart' as http;
++
++import '../counter/counter_brand.dart';
++
++/// SharedPreferences key: whether the app checks GitHub for a newer Counter
++/// release when it launches (default on; the About switch turns it off).
++const String kAppUpdateAutoCheckPref = 'app_update_auto_check';
++
++final class AppReleaseCheck {
++  const AppReleaseCheck({required this.tag, required this.newer});
++
++  final String tag;
++  final bool newer;
++}
++
++/// Reads the latest Counter release tag from the GitHub redirect (no API, no
++/// token) and compares it with [currentVersion] (`version+build`). Returns null
++/// when the network or the redirect fails; throws nothing.
++Future<AppReleaseCheck?> checkLatestAppRelease({
++  required String currentVersion,
++  http.Client? client,
++}) async {
++  final own = client == null;
++  final c = client ?? http.Client();
++  try {
++    final req = http.Request(
++      'GET',
++      Uri.parse('${CounterBrand.repoUrl}/releases/latest'),
++    );
++    req.followRedirects = false;
++    final res = await c.send(req).timeout(const Duration(seconds: 12));
++    final location = res.headers['location'] ?? '';
++    await res.stream.drain<void>();
++    if (res.statusCode < 300 || res.statusCode >= 400 || location.isEmpty) {
++      return null;
++    }
++    final segments = Uri.parse(location).pathSegments;
++    final tag = segments.isEmpty ? '' : segments.last;
++    if (tag.isEmpty) return null;
++    final latest = RegExp(
++      r'^v?(\d+(?:\.\d+)+)(?:-ohos\.(\d+))?',
++    ).firstMatch(tag);
++    final latestBase = latest?.group(1) ?? '';
++    final latestBuild = int.tryParse(latest?.group(2) ?? '') ?? 0;
++    final parts = currentVersion.split('+');
++    final currentBase = parts.first.split('-').first;
++    final currentBuild = parts.length > 1
++        ? int.tryParse(parts[1]) ?? 0
++        : 0;
++    final byBase = compareAppVersions(latestBase, currentBase);
++    final newer =
++        latestBase.isNotEmpty &&
++        (byBase > 0 || (byBase == 0 && latestBuild > currentBuild));
++    return AppReleaseCheck(tag: tag, newer: newer);
++  } catch (_) {
++    return null;
++  } finally {
++    if (own) c.close();
++  }
++}
++
++/// Numeric dotted-version comparison: -1, 0 or 1.
++int compareAppVersions(String a, String b) {
++  final pa = a.split('.').map((p) => int.tryParse(p) ?? 0).toList();
++  final pb = b.split('.').map((p) => int.tryParse(p) ?? 0).toList();
++  final n = pa.length > pb.length ? pa.length : pb.length;
++  for (var i = 0; i < n; i++) {
++    final va = i < pa.length ? pa[i] : 0;
++    final vb = i < pb.length ? pb[i] : 0;
++    if (va != vb) return va < vb ? -1 : 1;
++  }
++  return 0;
++}
+diff --git a/lib/core/screens/chat_screen.dart b/lib/core/screens/chat_screen.dart
+--- a/lib/core/screens/chat_screen.dart
++++ b/lib/core/screens/chat_screen.dart
+@@ -23,7 +23,9 @@
+ 
+ import 'package:hermes_android/core/design/hicons.dart';
+ 
++import '../utils/hook_context.dart';
+ import '../utils/memory_context.dart';
++import '../utils/agent_message_notice.dart';
+ import '../utils/projected_content_copy.dart';
+ import '../utils/enum_labels.dart';
+ import '../bots/data/gateway_socket_meter.dart';
+@@ -13508,6 +13510,11 @@
+   /// A press of send that sends nothing says so: one coarse line in the log
+   /// (a code, never text, ids or paths) and, with [notice], one sentence that
+   /// tells what to do. Returns false, the answer of a send that did not go.
++  /// Last send refusal shown as a persistent line above the composer (the
++  /// composer already has the draft back; this keeps the reason on screen
++  /// after the snackbar goes away).
++  String? _sendRefusalText;
++
+   bool _sendRefused(
+     String reason, {
+     String? notice,
+@@ -13515,10 +13522,27 @@
+   }) {
+     debugPrint('[composer-send] refused ($reason)');
+     if (notice != null && mounted && !_disposed) {
++      if (_sendRefusalText != notice) {
++        setState(() => _sendRefusalText = notice);
++      }
+       HermesNotice.of(context)
+           .showSnackBar(SnackBar(content: Text(notice)), kind: kind);
+     }
+     return false;
++  }
++
++  void _retryRefusedSend() {
++    final lifecycle =
++        _foregroundConversationLifecycle ?? _localConversationLifecycle;
++    final generation = _foregroundActionGeneration;
++    final app = context.findAncestorStateOfType<HermesAppState>();
++    if (app == null) return;
++    final ticket = ActiveProfileScope.of(
++      app.connManager,
++      widget.connection.id,
++    ).capture();
++    setState(() => _sendRefusalText = null);
++    unawaited(_foregroundSend(lifecycle, generation, ticket));
+   }
+ 
+   /// The chat did not take the turn; the composer already has it back. A
+@@ -13604,6 +13628,9 @@
+     int generation,
+     ProfileReadTicket profileTicket,
+   ) {
++    if (mounted && _sendRefusalText != null) {
++      setState(() => _sendRefusalText = null);
++    }
+     final ignored = _foregroundSendIgnoredReason(
+       captured,
+       generation,
+@@ -19858,11 +19885,24 @@
+                                             _slashSuggestions,
+                                             _voiceTyping,
+                                           ]),
+-                                          builder: (context, _) =>
++                                          builder: (context, _) => Column(
++                                            mainAxisSize: MainAxisSize.min,
++                                            children: [
++                                              if (_sendRefusalText
++                                                  case final text?)
++                                                _SendRefusalLine(
++                                                  text: text,
++                                                  onRetry: _retryRefusedSend,
++                                                  onDismiss: () => setState(
++                                                    () => _sendRefusalText = null,
++                                                  ),
++                                                ),
+                                               _lockWhileEditing(
+                                                 _buildInputBar(),
+                                                 unless: voiceInComposer,
+                                               ),
++                                            ],
++                                          ),
+                                         ),
+                                       ),
+                                     ],
+@@ -24487,6 +24527,9 @@
+       );
+       final systemChip = _jobChipLabel(content, Strings.of(context));
+       if (systemChip != null && unit.supplements.isEmpty) {
++        if (content.trimLeft().startsWith('[CONTEXT COMPACTION')) {
++          return _CompactionDivider(label: systemChip);
++        }
+         return _SystemBlobChip(label: systemChip, raw: content);
+       }
+       final parsedContent = _parseUserContent(content);
+@@ -24605,6 +24648,15 @@
+       }
+     }
+ 
++    // Mensaje de otro agente: llega con rol user pero no habla la persona
++    // (Desktop `AgentMessageNote`): aviso centrado y el texto a un toque.
++    if (role == 'user' && effectiveUserDisplayKind(msg).isEmpty) {
++      final agentNote = AgentMessageNotice.parse(sourceContent.trim());
++      if (agentNote != null) {
++        return _AgentMessageNoticeRow(note: agentNote, raw: sourceContent);
++      }
++    }
++
+     // `review.summary`: a quiet one-line receipt, like the memory one above
+     // it; its full text opens on tap.
+     if (msg case {
+@@ -24638,11 +24690,15 @@
+     // limpio en vez del muro de texto.
+     final systemChip = _jobChipLabel(content, Strings.of(context));
+     if (systemChip != null) {
++      if (content.trimLeft().startsWith('[CONTEXT COMPACTION')) {
++        return _CompactionDivider(label: systemChip);
++      }
+       return _SystemBlobChip(label: systemChip, raw: content);
+     }
+ 
+-    // Error bubble with retry
+-    if (role == 'assistant_error') {
++    // Error bubble with retry (or its collapsed one-line notice once removed)
++    if (role == 'assistant_error' ||
++        role == 'assistant_error_dismissed') {
+       final prompt = (msg['_prompt'] as String?) ?? _lastPrompt;
+       final authFailure = ProviderAuthFailure.fromJson(
+         msg[providerAuthFailureKey],
+@@ -24652,6 +24708,69 @@
+           : () => unawaited(_retryLastPrompt(prompt));
+       final surface = TurnErrorSurface.parse(msg[turnErrorSurfaceKey]);
+       final billing = TurnBillingBlock.parse(msg[turnBillingBlockKey]);
++      if (msg['error_dismissed'] == true ||
++          role == 'assistant_error_dismissed') {
++        // The big error card was removed by hand; leave a one-line notice so
++        // the turn does not look like it vanished without a trace, with the
++        // one action that still applies (retry / billing / sign in / compress).
++        final colors = Theme.of(context).hermes;
++        final s = Strings.of(context);
++        final readOnly = _chat.conflictReadOnly || widget.connection.readOnly;
++        final code = surface?.code.toLowerCase() ?? '';
++        final quota =
++            billing != null ||
++            surface?.layer == 'billing' ||
++            code.contains('quota') ||
++            code.contains('rate_limit') ||
++            code.contains('rate limit');
++        final reason = quota
++            ? s.chatTurnQuotaReason
++            : activeChatStoredErrorUiMessage(
++                content,
++                languageCode: s.localeName,
++              );
++        final actions = <({String label, VoidCallback onTap})>[];
++        if (billing != null) {
++          final onBilling = _openBillingAction(billing);
++          if (onBilling != null) {
++            actions.add((
++              label: billing.isNous ? s.te1215BillingNous : s.te1215BillingLink,
++              onTap: onBilling,
++            ));
++          }
++        }
++        if (authFailure != null && !_providerReauthRunning) {
++          actions.add((
++            label: errorRecoveryActionLabel(
++              s,
++              ErrorRecoveryAction.signInAgain,
++            ),
++            onTap: () =>
++                unawaited(_reauthProvider(authFailure, onRetry: onRetry)),
++          ));
++        }
++        if (!readOnly && surface?.code == 'context_overflow') {
++          actions.add((
++            label: errorRecoveryActionLabel(s, ErrorRecoveryAction.compress),
++            onTap: () => unawaited(_compressFromError()),
++          ));
++        }
++        if (onRetry != null && (surface?.retryable ?? true)) {
++          actions.add((
++            label: errorRecoveryActionLabel(s, ErrorRecoveryAction.retry),
++            onTap: onRetry,
++          ));
++        }
++        return _TurnInterruptedNotice(
++          title: s.chatTurnInterrupted(reason),
++          hint: s.chatTurnContinueHint,
++          icon: quota
++              ? HIcons.warning_amber_rounded
++              : HIcons.error_outline_rounded,
++          color: quota ? colors.warning : colors.error,
++          actions: actions,
++        );
++      }
+       final failedTurn = _chat.currentFailedTurnToken;
+       final retryChat = _chat;
+       final readOnly = _chat.conflictReadOnly || widget.connection.readOnly;
+@@ -27481,7 +27600,9 @@
+       }
+       break;
+     }
+-    if (paths.isEmpty || paths.length != shots) {
++    if (paths.isEmpty ||
++        (paths.length != shots &&
++            !(shots == 0 && paths.every(_looksLikeImageHintPath)))) {
+       out.add(lines[i]);
+       i++;
+       continue;
+@@ -27491,6 +27612,15 @@
+   }
+   return (text: out.join('\n'), refs: List<String>.unmodifiable(refs));
+ }
++
++/// A hint value the server writes itself: an absolute path, a file URI or an
++/// http(s) URL. Lets a hint block lift when the live copy has not got its
++/// `[screenshot]` lines yet.
++bool _looksLikeImageHintPath(String path) =>
++    path.startsWith('/') ||
++    path.startsWith('file://') ||
++    path.startsWith('http://') ||
++    path.startsWith('https://');
+ 
+ /// Desktop `formatRefValue` (`directive-text.tsx`): a value with spaces is
+ /// quoted.
+@@ -27846,7 +27976,10 @@
+   List<UserServerAttachmentRef> serverRefs,
+ })
+ _parseUserContentMarkers(String raw) {
+-  raw = _stripAttachedContext(stripBotMentionNote(raw));
++  // The hook blocks ride the stored user turn; they are not the person's words.
++  // Drop them before lifting attached context so the `@image:` refs the lift
++  // appends at the end stay out of the persona block.
++  raw = _stripAttachedContext(withoutHookContext(stripBotMentionNote(raw)));
+   // Quita los blobs de SISTEMA que no son del usuario: preámbulo de cron/skill y
+   // el resumen de compactación de contexto. Si tras ellos hay un mensaje real,
+   // se muestra ese; si no, el llamador ya lo habrá pintado como chip.
+@@ -27993,24 +28126,28 @@
+           child: Container(
+             padding: const EdgeInsets.symmetric(
+               horizontal: HermesSpace.x3,
+-              vertical: 7,
++              vertical: HermesSpace.x2,
+             ),
+             decoration: BoxDecoration(
+-              color: colors.accent.withValues(alpha: 0.10),
+-              borderRadius: BorderRadius.circular(20),
+-              border: Border.all(color: colors.accent.withValues(alpha: 0.35)),
++              color: colors.surfaceVariant,
++              borderRadius: BorderRadius.circular(HermesRadius.tag),
++              border: Border.all(color: colors.divider),
+             ),
+             child: Row(
+               mainAxisSize: MainAxisSize.min,
+               children: [
+-                Icon(HIcons.bolt_rounded, size: 15, color: colors.accent),
+-                const SizedBox(width: 6),
++                Icon(
++                  HIcons.bolt_rounded,
++                  size: HermesSpace.x4,
++                  color: colors.textSecondary,
++                ),
++                const SizedBox(width: HermesSpace.x1),
+                 Flexible(
+                   child: Text(
+                     label,
+                     style: theme.textTheme.bodySmall?.copyWith(
+-                      color: colors.accent,
+-                      fontWeight: FontWeight.w600,
++                      color: colors.textSecondary,
++                      fontWeight: FontWeight.w500,
+                     ),
+                   ),
+                 ),
+@@ -28018,6 +28155,311 @@
+             ),
+           ),
+         ),
++      ),
++    );
++  }
++}
++
++/// Divider with a soft caption for a context-compaction hand-off: a boundary
++/// between the earlier (compressed) chat and what follows, not a chip.
++class _CompactionDivider extends StatelessWidget {
++  const _CompactionDivider({required this.label});
++
++  final String label;
++
++  @override
++  Widget build(BuildContext context) {
++    final colors = Theme.of(context).hermes;
++    final line = Expanded(
++      child: Divider(height: 1, color: colors.divider.withValues(alpha: 0.55)),
++    );
++    return Padding(
++      padding: const EdgeInsets.symmetric(
++        horizontal: HermesSpace.x5,
++        vertical: HermesSpace.x2,
++      ),
++      child: Row(
++        children: [
++          line,
++          Padding(
++            padding: const EdgeInsets.symmetric(horizontal: HermesSpace.x2),
++            child: Text(
++              label,
++              style: TextStyle(
++                fontSize: HermesType.captionSize,
++                color: colors.textTertiary,
++              ),
++            ),
++          ),
++          line,
++        ],
++      ),
++    );
++  }
++}
++
++/// One-line note left where a dismissed error card used to be: what failed
++/// and how to continue. Not a button.
++/// Shared full-width inline status row (18 dp side gutter, same as the other
++/// transcript scaffold rows): icon + text; optional trailing controls; actions
++/// below aligned with the text, never indented into a stub column.
++class _InlineStatusRow extends StatelessWidget {
++  const _InlineStatusRow({
++    required this.icon,
++    required this.iconColor,
++    required this.text,
++    this.actions = const [],
++    this.trailing,
++  });
++
++  final IconData icon;
++  final Color iconColor;
++  final String text;
++  final List<({String label, VoidCallback onTap})> actions;
++  final Widget? trailing;
++
++  @override
++  Widget build(BuildContext context) {
++    final colors = Theme.of(context).hermes;
++    return Padding(
++      padding: const EdgeInsets.symmetric(
++        horizontal: 18,
++        vertical: HermesSpace.x1,
++      ),
++      child: Column(
++        crossAxisAlignment: CrossAxisAlignment.start,
++        mainAxisSize: MainAxisSize.min,
++        children: [
++          Row(
++            crossAxisAlignment: CrossAxisAlignment.start,
++            children: [
++              Padding(
++                padding: const EdgeInsets.only(top: 1),
++                child: Icon(icon, size: HermesSpace.x4, color: iconColor),
++              ),
++              const SizedBox(width: HermesSpace.x1),
++              Expanded(
++                child: Text(
++                  text,
++                  style: TextStyle(
++                    fontSize: HermesType.supportSize,
++                    height: 1.35,
++                    color: colors.textSecondary,
++                  ),
++                ),
++              ),
++              ?trailing,
++            ],
++          ),
++          if (actions.isNotEmpty)
++            Padding(
++              padding: const EdgeInsets.only(
++                left: HermesSpace.x4 + HermesSpace.x1,
++                top: HermesSpace.x1,
++              ),
++              child: Wrap(
++                spacing: HermesSpace.x1,
++                children: [
++                  for (final action in actions)
++                    TextButton(
++                      onPressed: action.onTap,
++                      style: TextButton.styleFrom(
++                        padding: const EdgeInsets.symmetric(
++                          horizontal: HermesSpace.x2,
++                        ),
++                        minimumSize: const Size(0, HermesSpace.tap),
++                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
++                        visualDensity: VisualDensity.compact,
++                      ),
++                      child: Text(action.label),
++                    ),
++                ],
++              ),
++            ),
++        ],
++      ),
++    );
++  }
++}
++
++/// Persistent line above the composer after a send was refused: the reason
++/// stays on screen once the snackbar is gone, with Retry (the draft is back in
++/// the composer) and a dismiss cross.
++class _SendRefusalLine extends StatelessWidget {
++  const _SendRefusalLine({
++    required this.text,
++    required this.onRetry,
++    required this.onDismiss,
++  });
++
++  final String text;
++  final VoidCallback onRetry;
++  final VoidCallback onDismiss;
++
++  @override
++  Widget build(BuildContext context) {
++    final colors = Theme.of(context).hermes;
++    final s = Strings.of(context);
++    return _InlineStatusRow(
++      icon: HIcons.error_outline_rounded,
++      iconColor: colors.error,
++      text: text,
++      trailing: Row(
++        mainAxisSize: MainAxisSize.min,
++        children: [
++          TextButton(
++            onPressed: onRetry,
++            style: TextButton.styleFrom(
++              padding: const EdgeInsets.symmetric(horizontal: HermesSpace.x2),
++              minimumSize: const Size(0, HermesSpace.tap),
++              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
++              visualDensity: VisualDensity.compact,
++            ),
++            child: Text(s.chaRetry),
++          ),
++          IconButton(
++            onPressed: onDismiss,
++            visualDensity: VisualDensity.compact,
++            iconSize: HermesSpace.x4,
++            constraints: const BoxConstraints(
++              minWidth: HermesSpace.tap,
++              minHeight: HermesSpace.tap,
++            ),
++            icon: Icon(HIcons.close_rounded, color: colors.textTertiary),
++          ),
++        ],
++      ),
++    );
++  }
++}
++
++class _TurnInterruptedNotice extends StatelessWidget {
++  const _TurnInterruptedNotice({
++    required this.title,
++    required this.hint,
++    required this.icon,
++    required this.color,
++    this.actions = const [],
++  });
++
++  final String title;
++  final String hint;
++  final IconData icon;
++  final Color color;
++  final List<({String label, VoidCallback onTap})> actions;
++
++  @override
++  Widget build(BuildContext context) {
++    return _InlineStatusRow(
++      icon: icon,
++      iconColor: color,
++      text: '$title · $hint',
++      actions: actions,
++    );
++  }
++}
++
++/// Aviso centrado de un mensaje entre agentes (Desktop `AgentMessageNote`):
++/// llega con rol user pero no habla la persona; el texto se abre a un toque.
++class _AgentMessageNoticeRow extends StatefulWidget {
++  const _AgentMessageNoticeRow({required this.note, required this.raw});
++
++  final AgentMessageNotice note;
++  final String raw;
++
++  @override
++  State<_AgentMessageNoticeRow> createState() => _AgentMessageNoticeRowState();
++}
++
++class _AgentMessageNoticeRowState extends State<_AgentMessageNoticeRow> {
++  bool _open = false;
++
++  @override
++  Widget build(BuildContext context) {
++    final colors = Theme.of(context).hermes;
++    final s = Strings.of(context);
++    final hasBody = widget.note.body.isNotEmpty;
++    return Padding(
++      padding: const EdgeInsets.symmetric(
++        horizontal: HermesSpace.x4,
++        vertical: HermesSpace.x2,
++      ),
++      child: Column(
++        mainAxisSize: MainAxisSize.min,
++        children: [
++          Semantics(
++            button: hasBody,
++            label: s.chatAgentMessageFrom(widget.note.sender),
++            hint: hasBody ? s.chatAgentMessageShow : null,
++            excludeSemantics: true,
++            child: InkWell(
++              borderRadius: BorderRadius.circular(HermesRadius.tag),
++              onTap: hasBody ? () => setState(() => _open = !_open) : null,
++              onLongPress: () {
++                Clipboard.setData(ClipboardData(text: widget.raw));
++              },
++              child: Padding(
++                padding: const EdgeInsets.symmetric(
++                  horizontal: HermesSpace.x2,
++                  vertical: HermesSpace.x1,
++                ),
++                child: Row(
++                  mainAxisSize: MainAxisSize.min,
++                  children: [
++                    Icon(
++                      HIcons.smart_toy_outlined,
++                      size: HermesSpace.x4,
++                      color: colors.textTertiary,
++                    ),
++                    const SizedBox(width: HermesSpace.x1),
++                    Flexible(
++                      child: Text(
++                        s.chatAgentMessageFrom(widget.note.sender),
++                        maxLines: 1,
++                        overflow: TextOverflow.ellipsis,
++                        style: TextStyle(
++                          fontSize: HermesType.captionSize,
++                          color: colors.textSecondary,
++                        ),
++                      ),
++                    ),
++                    if (hasBody) ...[
++                      const SizedBox(width: HermesSpace.x1),
++                      Icon(
++                        _open
++                            ? HIcons.expand_less_rounded
++                            : HIcons.expand_more_rounded,
++                        size: HermesSpace.x4,
++                        color: colors.textTertiary,
++                      ),
++                    ],
++                  ],
++                ),
++              ),
++            ),
++          ),
++          if (_open && hasBody)
++            Container(
++              margin: const EdgeInsets.only(top: HermesSpace.x1),
++              padding: const EdgeInsets.symmetric(
++                horizontal: HermesSpace.x3,
++                vertical: HermesSpace.x2,
++              ),
++              decoration: BoxDecoration(
++                color: colors.surfaceVariant,
++                borderRadius: BorderRadius.circular(HermesRadius.card),
++                border: Border.all(color: colors.divider),
++              ),
++              child: Text(
++                widget.note.body,
++                style: TextStyle(
++                  fontSize: HermesType.supportSize,
++                  height: 1.4,
++                  color: colors.textPrimary,
++                ),
++              ),
++            ),
++        ],
+       ),
+     );
+   }
+@@ -28415,6 +28857,363 @@
+   }
+ }
+ 
++/// A long user prompt folds to [maxLines] lines with a soft fade; «Show more»
++/// lifts it and «Show less» puts it back. The natural height is measured
++/// after layout, so only a prompt that really overflows gets the toggle —
++/// the same idea as Desktop's clamped pinned prompt.
++class _CollapsibleUserText extends StatefulWidget {
++  const _CollapsibleUserText({
++    required this.child,
++    required this.maxLines,
++    required this.bubbleColor,
++    this.textStyle,
++  });
++
++  final Widget child;
++  final int maxLines;
++  final Color bubbleColor;
++
++  /// Body style used to measure one rendered line (null falls back to
++  /// `bodyMedium`). The fold cuts after [maxLines] lines of this style.
++  final TextStyle? textStyle;
++
++  @override
++  State<_CollapsibleUserText> createState() => _CollapsibleUserTextState();
++}
++
++class _CollapsibleUserTextState extends State<_CollapsibleUserText> {
++  final GlobalKey _contentKey = GlobalKey();
++  bool _expanded = false;
++  bool _overflows = false;
++  bool _measured = false;
++  bool _scheduled = false;
++  double _limit = 0;
++
++  @override
++  void didChangeDependencies() {
++    super.didChangeDependencies();
++    final style =
++        widget.textStyle ?? Theme.of(context).textTheme.bodyMedium;
++    final painter = TextPainter(
++      text: TextSpan(text: 'Ag', style: style),
++      textDirection: TextDirection.ltr,
++      textScaler: MediaQuery.textScalerOf(context),
++    )..layout();
++    _limit = painter.height * widget.maxLines + 0.5;
++  }
++
++  void _scheduleMeasure() {
++    if (_scheduled) return;
++    _scheduled = true;
++    WidgetsBinding.instance.addPostFrameCallback((_) {
++      _scheduled = false;
++      if (!mounted) return;
++      final box = _contentKey.currentContext?.findRenderObject();
++      if (box is! RenderBox || !box.hasSize) return;
++      final over = box.size.height > _limit;
++      if (!_measured || over != _overflows) {
++        setState(() {
++          _measured = true;
++          _overflows = over;
++        });
++      }
++    });
++  }
++
++  Widget _toggle(BuildContext context, {required bool expanded}) {
++    final strings = Strings.of(context);
++    return Padding(
++      padding: const EdgeInsets.only(top: HermesSpace.x1 / 2),
++      child: TextButton(
++        key: const ValueKey('user-message-fold-toggle'),
++        onPressed: () => setState(() => _expanded = !_expanded),
++        style: TextButton.styleFrom(
++          padding: const EdgeInsets.all(HermesSpace.x1),
++          minimumSize: const Size(0, HermesSpace.tap),
++          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
++          visualDensity: VisualDensity.compact,
++        ),
++        child: Text(
++          expanded ? strings.mp1215ShowLess : strings.mp1215ShowMore,
++          style: const TextStyle(
++            fontSize: HermesType.supportSize,
++            fontWeight: FontWeight.w500,
++          ),
++        ),
++      ),
++    );
++  }
++
++  @override
++  Widget build(BuildContext context) {
++    _scheduleMeasure();
++    final content = KeyedSubtree(key: _contentKey, child: widget.child);
++    if (_expanded || !_overflows) {
++      return Column(
++        crossAxisAlignment: CrossAxisAlignment.start,
++        mainAxisSize: MainAxisSize.min,
++        children: [
++          content,
++          if (_overflows) _toggle(context, expanded: _expanded),
++        ],
++      );
++    }
++    return Column(
++      crossAxisAlignment: CrossAxisAlignment.start,
++      mainAxisSize: MainAxisSize.min,
++      children: [
++        Stack(
++          children: [
++            SizedBox(
++              key: const ValueKey('user-message-fold-clip'),
++              height: _limit,
++              child: ClipRect(
++                child: OverflowBox(
++                  alignment: Alignment.topCenter,
++                  minHeight: 0,
++                  maxHeight: double.infinity,
++                  child: content,
++                ),
++              ),
++            ),
++            Positioned.fill(
++              child: IgnorePointer(
++                child: DecoratedBox(
++                  decoration: BoxDecoration(
++                    gradient: LinearGradient(
++                      begin: Alignment.topCenter,
++                      end: Alignment.bottomCenter,
++                      colors: [
++                        widget.bubbleColor.withValues(alpha: 0),
++                        widget.bubbleColor,
++                      ],
++                      stops: const [0.35, 1],
++                    ),
++                  ),
++                ),
++              ),
++            ),
++          ],
++        ),
++        _toggle(context, expanded: false),
++      ],
++    );
++  }
++}
++
++/// A hook-injected block (persona or skill hint) shown folded under the
++/// person's text; tapping it reveals the block as the hook wrote it.
++/// Neutral entry for two or more attached-context blocks: one "Injected context · N"
++/// chip; tapping lists the individual blocks, each still expandable.
++class _AttachedContextGroup extends StatefulWidget {
++  const _AttachedContextGroup({required this.blocks});
++
++  final List<HookContextBlock> blocks;
++
++  @override
++  State<_AttachedContextGroup> createState() => _AttachedContextGroupState();
++}
++
++class _AttachedContextGroupState extends State<_AttachedContextGroup> {
++  bool _open = false;
++
++  @override
++  Widget build(BuildContext context) {
++    final theme = Theme.of(context);
++    final colors = theme.hermes;
++    final s = Strings.of(context);
++    final label = s.chatContextGroup('${widget.blocks.length}');
++    return Padding(
++      padding: const EdgeInsets.only(top: 4),
++      child: Column(
++        crossAxisAlignment: CrossAxisAlignment.start,
++        mainAxisSize: MainAxisSize.min,
++        children: [
++          Semantics(
++            button: true,
++            excludeSemantics: true,
++            label: label,
++            child: GestureDetector(
++              key: const ValueKey('attached-context-group'),
++              behavior: HitTestBehavior.opaque,
++              onTap: () => setState(() => _open = !_open),
++              child: Container(
++                padding: const EdgeInsets.symmetric(
++                  horizontal: HermesSpace.x3,
++                  vertical: HermesSpace.x1,
++                ),
++                decoration: BoxDecoration(
++                  color: colors.surfaceVariant,
++                  borderRadius: BorderRadius.circular(HermesRadius.tag),
++                  border: Border.all(color: colors.divider),
++                ),
++                child: Row(
++                  mainAxisSize: MainAxisSize.min,
++                  children: [
++                    Icon(
++                      HIcons.bolt_rounded,
++                      size: HermesSpace.x3,
++                      color: colors.textSecondary,
++                    ),
++                    const SizedBox(width: HermesSpace.x1),
++                    Flexible(
++                      child: Text(
++                        label,
++                        maxLines: 1,
++                        overflow: TextOverflow.ellipsis,
++                        style: theme.textTheme.bodySmall?.copyWith(
++                          color: colors.textSecondary,
++                          fontWeight: FontWeight.w500,
++                          fontSize: HermesType.sectionSize,
++                        ),
++                      ),
++                    ),
++                    const SizedBox(width: HermesSpace.x1),
++                    Icon(
++                      _open
++                          ? HIcons.expand_less_rounded
++                          : HIcons.expand_more_rounded,
++                      size: HermesSpace.x4,
++                      color: colors.textSecondary,
++                    ),
++                  ],
++                ),
++              ),
++            ),
++          ),
++          if (_open)
++            Padding(
++              padding: const EdgeInsets.only(top: HermesSpace.x1),
++              child: Column(
++                crossAxisAlignment: CrossAxisAlignment.start,
++                mainAxisSize: MainAxisSize.min,
++                children: [
++                  for (final block in widget.blocks)
++                    Padding(
++                      padding: const EdgeInsets.only(top: HermesSpace.x1),
++                      child: _HookContextChip(block: block),
++                    ),
++                ],
++              ),
++            ),
++        ],
++      ),
++    );
++  }
++}
++
++const double kAttachedContextExpandedMaxHeight = 220;
++
++class _HookContextChip extends StatefulWidget {
++  const _HookContextChip({required this.block});
++
++  final HookContextBlock block;
++
++  @override
++  State<_HookContextChip> createState() => _HookContextChipState();
++}
++
++class _HookContextChipState extends State<_HookContextChip> {
++  bool _open = false;
++
++  @override
++  Widget build(BuildContext context) {
++    final theme = Theme.of(context);
++    final colors = theme.hermes;
++    final s = Strings.of(context);
++    final block = widget.block;
++    final label = switch (block.kind) {
++      HookContextKind.persona => s.chatContextPersona,
++      HookContextKind.skill => s.chatContextSkill,
++      HookContextKind.memory => s.chatContextMemory,
++      HookContextKind.plugin => s.chatContextPlugin,
++      HookContextKind.hook when block.label.isEmpty => s.chatContextGeneric,
++      _ => block.label,
++    };
++    final size = _formatGeneratedFileBytes(utf8.encode(block.text).length);
++    return Column(
++      crossAxisAlignment: CrossAxisAlignment.start,
++      mainAxisSize: MainAxisSize.min,
++      children: [
++        Semantics(
++          button: true,
++          excludeSemantics: true,
++          label: '$label · $size',
++          child: GestureDetector(
++            key: ValueKey('hook-context-chip-$label'),
++            behavior: HitTestBehavior.opaque,
++            onTap: () => setState(() => _open = !_open),
++            child: Container(
++            padding: const EdgeInsets.symmetric(
++              horizontal: HermesSpace.x3,
++              vertical: HermesSpace.x1,
++            ),
++            decoration: BoxDecoration(
++              color: colors.surfaceVariant,
++              borderRadius: BorderRadius.circular(HermesRadius.tag),
++              border: Border.all(color: colors.divider),
++            ),
++            child: Row(
++              mainAxisSize: MainAxisSize.min,
++              children: [
++                Icon(
++                  HIcons.bolt_rounded,
++                  size: HermesSpace.x3,
++                  color: colors.textSecondary,
++                ),
++                const SizedBox(width: HermesSpace.x1),
++                Flexible(
++                  child: Text(
++                    '$label · $size',
++                    style: theme.textTheme.bodySmall?.copyWith(
++                      color: colors.textSecondary,
++                      fontWeight: FontWeight.w500,
++                      fontSize: HermesType.sectionSize,
++                    ),
++                  ),
++                ),
++                const SizedBox(width: HermesSpace.x1),
++                Icon(
++                  _open
++                      ? HIcons.expand_less_rounded
++                      : HIcons.expand_more_rounded,
++                  size: HermesSpace.x4,
++                  color: colors.textSecondary,
++                ),
++              ],
++            ),
++          ),
++        ),
++        ),
++        if (_open)
++          Padding(
++            padding: const EdgeInsets.only(top: HermesSpace.x2),
++            child: Container(
++              constraints: const BoxConstraints(
++                maxHeight: kAttachedContextExpandedMaxHeight,
++              ),
++              padding: const EdgeInsets.all(HermesSpace.x3),
++              decoration: BoxDecoration(
++                color: colors.surfaceVariant,
++                borderRadius: BorderRadius.circular(HermesRadius.card),
++              ),
++              child: SingleChildScrollView(
++                child: Text(
++                  block.text,
++                  style: TextStyle(
++                    fontSize: HermesType.captionSize,
++                    height: 1.35,
++                    color: colors.textSecondary,
++                  ),
++                ),
++              ),
++            ),
++          ),
++      ],
++    );
++  }
++}
++
+ class _UserMessage extends StatelessWidget {
+   final String content;
+   final bool verbose;
+@@ -28526,6 +29325,18 @@
+     final List<String> metaLines = _buildMetaLines(verbose, metadata);
+     final timestamp = _formatMessageTimestamp(metadata);
+     final parsed = _parseUserContent(content);
++    // Everything appended to the stored turn (recalled memory, plugin context,
++    // persona/skill hook blocks) is dropped from the visible text; the bubble
++    // shows it as folded chips instead.
++    final attachedBlocks = appendedContextBlocks(
++      (metadata['content'] as String?) ??
++          (metadata['text'] as String?) ??
++          '',
++    );
++    final bubbleColor = Color.alphaBlend(
++      colors.textPrimary.withValues(alpha: 0.07),
++      HermesGlassLook.bubbleFill(context, colors.surfaceVariant),
++    );
+     // No GlobalKey here: a fresh key on every build remounted the inline
+     // editor below it on each chat rebuild (streaming, presence, timers) and
+     // wiped what the user was typing. The bubble reports its laid-out size
+@@ -28575,13 +29386,7 @@
+                       decoration: BoxDecoration(
+                         // The user.s own bubble is the same neutral a step stronger, so it
+                         // never reads as one of the agent.s and never takes a hue.
+-                        color: Color.alphaBlend(
+-                          colors.textPrimary.withValues(alpha: 0.07),
+-                          HermesGlassLook.bubbleFill(
+-                            context,
+-                            colors.surfaceVariant,
+-                          ),
+-                        ),
++                        color: bubbleColor,
+                         borderRadius: BorderRadius.circular(20),
+                       ),
+                       child: editing
+@@ -28618,12 +29423,36 @@
+                                   ),
+                                 if (parsed.text.isNotEmpty)
+                                   // `@url:`/`@file:` references read as chips, not
+-                                  // as raw directives with a backtick fence.
+-                                  UserMessageText(
+-                                    data: parsed.text,
+-                                    onTapLink: (href) =>
+-                                        openChatMarkdownLink(context, href),
+-                                    styleSheet: _userSheet(theme, colors),
++                                  // as raw directives with a backtick fence. A long
++                                  // prompt folds to ten lines with a fade and an
++                                  // expand toggle (Desktop clamps its pinned prompt
++                                  // the same way).
++                                  _CollapsibleUserText(
++                                    maxLines: 10,
++                                    bubbleColor: bubbleColor,
++                                    textStyle: _userSheet(theme, colors).p,
++                                    child: UserMessageText(
++                                      data: parsed.text,
++                                      onTapLink: (href) =>
++                                          openChatMarkdownLink(context, href),
++                                      styleSheet: _userSheet(theme, colors),
++                                    ),
++                                  ),
++                                if (attachedBlocks.isNotEmpty)
++                                  Padding(
++                                    padding: const EdgeInsets.only(top: 6),
++                                    child: attachedBlocks.length == 1
++                                        ? Padding(
++                                            padding: const EdgeInsets.only(
++                                              top: 4,
++                                            ),
++                                            child: _HookContextChip(
++                                              block: attachedBlocks.single,
++                                            ),
++                                          )
++                                        : _AttachedContextGroup(
++                                            blocks: attachedBlocks,
++                                          ),
+                                   ),
+                                 if (supplements.isNotEmpty) ...[
+                                   const SizedBox(height: 11),
+diff --git a/lib/core/services/active_chat_service.dart b/lib/core/services/active_chat_service.dart
+--- a/lib/core/services/active_chat_service.dart
++++ b/lib/core/services/active_chat_service.dart
+@@ -91,6 +91,8 @@
+ import '../utils/chat_turn.dart';
+ import '../utils/slash_commands.dart' show isSlashCommandText;
+ import '../utils/turn_control.dart';
++import '../utils/steer_marker.dart';
++import '../utils/tool_outcome.dart';
+ import '../utils/turn_server_duration.dart';
+ import 'approval_policy.dart';
+ import 'approval_response.dart';
+@@ -706,7 +708,9 @@
+   if (rawRole is! String) return null;
+   final role = rawRole.trim().toLowerCase();
+   final isPrivateTransportRole = role == 'tool';
+-  final isLocalError = role == 'assistant_error' && retainProjectionState;
++  final isLocalError =
++      (role == 'assistant_error' || role == 'assistant_error_dismissed') &&
++      retainProjectionState;
+   final isLocalSideAnswer =
+       role == 'system' &&
+       retainProjectionState &&
+@@ -749,6 +753,18 @@
+   // Internal Stop/recovery evidence must retain the exact submitted prompt.
+   if (role == 'user' && !retainUserMentionNote) {
+     content = stripBotMentionNote(content);
++  }
++  // A steer row carries the person's words inside the OUT-OF-BAND envelope;
++  // the bubble shows only those words, not the runtime scaffolding.
++  if (role == 'user') {
++    final isSteer =
++        rawDisplayKind == 'steer' ||
++        message['_steer'] == true ||
++        content.trimLeft().startsWith(steerMarkerLead);
++    if (isSteer) {
++      final inner = steerMarkerText(content);
++      if (inner != null) content = inner;
++    }
+   }
+   final activity = role == 'assistant'
+       ? normalizeAssistantActivityTrace(message[assistantActivityTraceKey])
+@@ -964,6 +980,11 @@
+       final prompt = message['_prompt'];
+       if (prompt is String) normalized['_prompt'] = prompt;
+       normalized['error'] = content;
++      if (role == 'assistant_error_dismissed' ||
++          message['error_dismissed'] == true) {
++        normalized['error_dismissed'] = true;
++        normalized['role'] = 'assistant_error_dismissed';
++      }
+       final authFailure = ProviderAuthFailure.fromJson(
+         message[providerAuthFailureKey],
+       );
+@@ -9768,10 +9789,18 @@
+     if (_dismissedAssistantErrorKeys.isEmpty) return rows;
+     return [
+       for (final message in rows)
+-        if (message['role'] != 'assistant_error' ||
+-            !_dismissedAssistantErrorKeys.contains(
++        if (message['role'] == 'assistant_error' &&
++            _dismissedAssistantErrorKeys.contains(
+               _assistantErrorDismissalKey(message),
+             ))
++          message['error_dismissed'] == true
++              ? {...message, 'role': 'assistant_error_dismissed'}
++              : {
++                  ...message,
++                  'role': 'assistant_error_dismissed',
++                  'error_dismissed': true,
++                }
++        else
+           message,
+     ];
+   }
+@@ -9795,17 +9824,10 @@
+           (row['_prompt'] ?? '').toString() == prompt;
+     });
+     if (index < 0) return false;
+-    final row = _messages.removeAt(index);
+-    final projectionId = row['_localTranscriptProjectionId'];
+-    if (projectionId is String && projectionId.isNotEmpty) {
+-      for (var i = 0; i < _messages.length; i++) {
+-        final other = _messages[i];
+-        if (other['_localTranscriptPairId'] == projectionId) {
+-          _messages[i] = Map<String, dynamic>.from(other)
+-            ..remove('_localTranscriptPairId');
+-        }
+-      }
+-    }
++    final row = _messages[index];
++    _messages[index] = Map<String, dynamic>.from(row)
++      ..['role'] = 'assistant_error_dismissed'
++      ..['error_dismissed'] = true;
+     if (!_dismissedAssistantErrorsLoaded) _loadDismissedAssistantErrors();
+     _dismissedAssistantErrorKeys.add(_assistantErrorDismissalKey(row));
+     while (_dismissedAssistantErrorKeys.length > 100) {
+@@ -33202,8 +33224,7 @@
+     bool draft = false,
+   }) {
+     final tool = (event['tool'] ?? 'herramienta').toString();
+-    final failed = event['error'] == true;
+-    final status = running ? 'running' : (failed ? 'failed' : 'completed');
++    final status = running ? 'running' : toolOutcomeForEvent(event);
+     bool open(ChatTraceEvent e) => e.id == tool && !e.isDone && !e.isFailed;
+     if (draft) {
+       if (!trace.any(open)) {
+diff --git a/lib/core/widgets/chat_event_cards.dart b/lib/core/widgets/chat_event_cards.dart
+--- a/lib/core/widgets/chat_event_cards.dart
++++ b/lib/core/widgets/chat_event_cards.dart
+@@ -1737,7 +1737,7 @@
+ class ChatTraceEvent {
+   final String id;
+   final String label;
+-  String status; // running | completed | finished | failed | error
++  String status; // running | completed | finished | failed | error | denied | cancelled
+   final String emoji;
+   final ChatTraceEventKind kind;
+ 
+@@ -1784,7 +1784,14 @@
+     this.output,
+   });
+ 
+-  bool get isDone => status == 'completed' || status == 'finished';
++  bool get isDone =>
++      status == 'completed' ||
++      status == 'finished' ||
++      status == 'denied' ||
++      status == 'cancelled';
++
++  bool get isDenied => status == 'denied';
++  bool get isCancelled => status == 'cancelled';
+ 
+   /// A `memory` write the gateway confirmed: settled, not failed, landed.
+   bool get memoryLanded =>
+@@ -2784,7 +2791,11 @@
+         continue;
+       }
+       final step = _turnStep(event);
+-      final title = activityStepTitle(s, step);
++      final title = event.isDenied
++          ? s.ctToolDenied
++          : event.isCancelled
++          ? s.ctToolCancelled
++          : activityStepTitle(s, step);
+       final measured = measuredActivityDuration(step.duration);
+       final duration = measured == null || measured.inSeconds < 1
+           ? null
+diff --git a/lib/core/screens/chat_render_projection.dart b/lib/core/screens/chat_render_projection.dart
+--- a/lib/core/screens/chat_render_projection.dart
++++ b/lib/core/screens/chat_render_projection.dart
+@@ -362,7 +362,9 @@
+         continue;
+       }
+ 
+-      if (role == 'assistant_error' || isPipeline) {
++      if (role == 'assistant_error' ||
++          role == 'assistant_error_dismissed' ||
++          isPipeline) {
+         flushTools();
+         if (role == 'assistant') {
+           addAssistantUnit(index);
+diff --git a/lib/core/screens/about_screen.dart b/lib/core/screens/about_screen.dart
+--- a/lib/core/screens/about_screen.dart
++++ b/lib/core/screens/about_screen.dart
+@@ -1,8 +1,10 @@
++import 'dart:async';
++
+ import 'package:hermes_android/core/design/hicons.dart';
+ import 'package:flutter/foundation.dart';
+ import 'package:flutter/material.dart';
+ import 'package:flutter/services.dart';
+-import 'package:http/http.dart' as http;
++import 'package:shared_preferences/shared_preferences.dart';
+ import 'package:package_info_plus/package_info_plus.dart';
+ import 'package:url_launcher/url_launcher.dart';
+ 
+@@ -13,6 +15,8 @@
+ import '../design/hermes_design.dart';
+ import '../whats_new/whats_new_sheet.dart';
+ import '../widgets/install_source_section.dart';
++import '../widgets/hermes_row_switch.dart';
++import '../services/app_update_check.dart';
+ import 'privacy_screen.dart';
+ 
+ /// Acerca de: identidad de la app, estado del proyecto, atribuciones y
+@@ -60,6 +64,7 @@
+   String _version = '…';
+   bool _checkingUpdate = false;
+   String? _updateStatus;
++  bool _autoCheckUpdates = true;
+ 
+   @override
+   void initState() {
+@@ -108,6 +113,23 @@
+       _appLicensesRegistered = true;
+     }
+     _loadVersion();
++    _loadAutoCheck();
++  }
++
++  Future<void> _loadAutoCheck() async {
++    try {
++      final prefs = await SharedPreferences.getInstance();
++      if (!mounted) return;
++      setState(() => _autoCheckUpdates = prefs.getBool(kAppUpdateAutoCheckPref) ?? true);
++    } catch (_) {}
++  }
++
++  Future<void> _setAutoCheckUpdates(bool value) async {
++    setState(() => _autoCheckUpdates = value);
++    try {
++      final prefs = await SharedPreferences.getInstance();
++      await prefs.setBool(kAppUpdateAutoCheckPref, value);
++    } catch (_) {}
+   }
+ 
+   Future<void> _loadVersion() async {
+@@ -150,37 +172,13 @@
+       _checkingUpdate = true;
+       _updateStatus = null;
+     });
+-    String status;
+-    final client = http.Client();
+-    try {
+-      // github.com/.../releases/latest redirects to .../releases/tag/<tag>.
+-      // Reading the Location avoids the anonymous API (60 requests/hour) and
+-      // needs no token.
+-      final req = http.Request(
+-        'GET',
+-        Uri.parse('${CounterBrand.repoUrl}/releases/latest'),
+-      );
+-      req.followRedirects = false;
+-      final res = await client.send(req).timeout(const Duration(seconds: 12));
+-      final location = res.headers['location'] ?? '';
+-      await res.stream.drain<void>();
+-      if (res.statusCode < 300 || res.statusCode >= 400 || location.isEmpty) {
+-        throw Exception('http ${res.statusCode}');
+-      }
+-      final segments = Uri.parse(location).pathSegments;
+-      final tag = segments.isEmpty ? '' : segments.last;
+-      final m = RegExp(r'\d+\.\d+\.\d+').firstMatch(tag);
+-      final latest = m?.group(0) ?? tag;
+-      final current = _version.split('+').first.split('-').first;
+-      status = (latest.isNotEmpty && latest != current)
+-          ? s.aboutCheckNewVersion(tag)
+-          : s.setStatusUpToDate;
+-    } catch (_) {
+-      status = s.aboutCheckFailed;
+-    } finally {
+-      client.close();
+-    }
++    final result = await checkLatestAppRelease(currentVersion: _version);
+     if (!mounted) return;
++    final status = result == null
++        ? s.aboutCheckFailed
++        : result.newer
++        ? s.aboutCheckNewVersion(result.tag)
++        : s.setStatusUpToDate;
+     setState(() {
+       _checkingUpdate = false;
+       _updateStatus = status;
+@@ -309,6 +307,19 @@
+               showChevron: false,
+               onTap: _checkForAppUpdate,
+             ),
++            HermesListRow(
++              key: const ValueKey('about-auto-check-updates'),
++              icon: HIcons.refresh_rounded,
++              title: s.aboutAutoCheckUpdates,
++              subtitle: s.aboutAutoCheckUpdatesSub,
++              trailing: HermesRowSwitch(
++                switchKey: const ValueKey('about-auto-check-switch'),
++                label: s.aboutAutoCheckUpdates,
++                value: _autoCheckUpdates,
++                enabled: true,
++                onChanged: (v) => unawaited(_setAutoCheckUpdates(v)),
++              ),
++            ),
+           ],
+         ),
+         // Nota de compatibilidad
+@@ -323,3 +334,4 @@
+     );
+   }
+ }
++
+diff --git a/lib/main.dart b/lib/main.dart
+--- a/lib/main.dart
++++ b/lib/main.dart
+@@ -14,10 +14,14 @@
+ import 'package:flutter/services.dart' show EventChannel, MethodChannel;
+ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+ import 'package:path_provider/path_provider.dart';
++import 'package:package_info_plus/package_info_plus.dart';
++import 'package:url_launcher/url_launcher.dart';
+ import 'package:shared_preferences/shared_preferences.dart';
+ import 'package:sqflite/sqflite.dart' as sqflite;
+ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+ 
++import 'core/counter/counter_brand.dart';
++import 'core/services/app_update_check.dart';
+ import 'core/console_agents/console_agents_directory.dart';
+ import 'core/console_agents/console_agents_hub.dart';
+ import 'core/console_agents/ui/console_agents_entry.dart' show openServerAgents;
+@@ -2832,6 +2836,46 @@
+ 
+   /// Runs once, right after the first frame: what used to wait for the
+   /// end of the intro now runs as soon as the app is on screen.
++  bool _launchUpdateChecked = false;
++
++  Future<void> _maybeAutoCheckAppUpdate() async {
++    if (_launchUpdateChecked) return;
++    _launchUpdateChecked = true;
++    try {
++      final prefs = await SharedPreferences.getInstance();
++      if (!(prefs.getBool(kAppUpdateAutoCheckPref) ?? true)) return;
++      final info = await PackageInfo.fromPlatform();
++      final result = await checkLatestAppRelease(
++        currentVersion: '${info.version}+${info.buildNumber}',
++      );
++      if (result == null || !result.newer || !mounted) return;
++      if (_showOnboarding || widget.appLock.locked.value) return;
++      final ctx = _navigatorKey.currentContext;
++      if (ctx == null || !ctx.mounted) return;
++      final s = Strings.of(ctx);
++      final notices = HermesNotice.ofNavigator(_navigatorKey.currentState);
++      if (notices == null) return;
++      notices.showSnackBar(
++        SnackBar(
++          content: Text(s.aboutCheckNewVersion(result.tag)),
++          duration: const Duration(seconds: 8),
++          action: SnackBarAction(
++            label: s.commonOpen,
++            onPressed: () => unawaited(
++              launchUrl(
++                Uri.parse('${CounterBrand.repoUrl}/releases/tag/${result.tag}'),
++                mode: LaunchMode.externalApplication,
++              ),
++            ),
++          ),
++        ),
++        kind: HermesNoticeKind.info,
++      );
++    } catch (_) {
++      // Update check is best-effort; never disturbs launch.
++    }
++  }
++
+   void _onFirstFrame() {
+     if (!mounted || _firstFrameShown) return;
+     _firstFrameShown = true;
+@@ -2840,6 +2884,7 @@
+     unawaited(_openVoiceOwnerChatIfReady());
+     unawaited(_startupDestinationRun = _openConfiguredStartupDestination());
+     _whatsNew.start(after: _startupDestinationRun);
++    unawaited(_maybeAutoCheckAppUpdate());
+     // Well after the launch work: older transcripts still in secure storage
+     // move to their sealed files without waiting for their chats to open.
+     _legacyTranscriptSweep = Timer(const Duration(seconds: 45), () {
+diff --git a/lib/core/utils/hook_context.dart b/lib/core/utils/hook_context.dart
+--- /dev/null
++++ b/lib/core/utils/hook_context.dart
+@@ -0,0 +1,127 @@
++// SPDX-License-Identifier: GPL-3.0-only
++// SPDX-FileCopyrightText: Copyright (c) 2026 Fourleven Studio
++/// The `pre_llm_call` hook (`~/.hermes/hooks/persona-and-skill-inject.py`)
++/// appends its context to the user message the platform stores: a persona
++/// block that starts with `【人设·已加载】` and, after it, a one-line skill
++/// hint that starts with `【技能提示·自动】`. They are the model's, not the
++/// person's. This is the presentation lens for them: the bubble keeps the
++/// text the person wrote, and the blocks go to a folded chip.
++library;
++
++const String personaHookMarker = '【人设·已加载】';
++const String skillHookMarker = '【技能提示·自动】';
++
++/// Envelope any `pre_llm_call` hook can wrap its context in:
++/// `<hook-context title="…">…</hook-context>`. The title is the chip label.
++final RegExp hookContextEnvelope = RegExp(
++  r'''<hook-context(?:\s+title="([^"]*)")?>([\s\S]*?)</hook-context>''',
++);
++
++/// Empty label for a block without its own title: the UI picks the localized
++/// fallback (`chatContextGeneric` / `chatContextMemory` / `chatContextPlugin`).
++const String genericHookLabel = '';
++
++enum HookContextKind { persona, skill, hook, memory, plugin }
++
++class HookContextBlock {
++  const HookContextBlock({
++    required this.kind,
++    required this.text,
++    required this.label,
++  });
++
++  final HookContextKind kind;
++
++  /// The block exactly as the stored message carries it.
++  final String text;
++
++  /// The marker without its brackets: «人设·已加载», «技能提示·自动».
++  final String label;
++}
++
++/// A user turn split into what the person wrote and the hook blocks to fold.
++class HookContextSplit {
++  const HookContextSplit({required this.visible, required this.blocks});
++
++  final String visible;
++  final List<HookContextBlock> blocks;
++}
++
++/// Splits [text] at the hook markers. Without any marker [visible] is [text]
++/// itself, byte for byte. A persona block runs until the next hook marker or
++/// the end of the text; a skill hint is its own line. Generic
++/// `<hook-context title="…">…</hook-context>` envelopes are lifted out first
++/// and keep their own title as the chip label.
++HookContextSplit splitHookContext(String text) {
++  final blocks = <HookContextBlock>[];
++  var rest = text;
++  if (rest.contains('<hook-context')) {
++    final matches = hookContextEnvelope.allMatches(rest).toList();
++    if (matches.isNotEmpty) {
++      for (final match in matches) {
++        final title = (match.group(1) ?? '').trim();
++        final body = (match.group(2) ?? '').trim();
++        if (body.isEmpty) continue;
++        blocks.add(
++          HookContextBlock(
++            kind: HookContextKind.hook,
++            text: body,
++            label: title.isEmpty ? genericHookLabel : title,
++          ),
++        );
++      }
++      rest = rest.replaceAll(hookContextEnvelope, '').trimRight();
++    }
++  }
++  if (!rest.contains(personaHookMarker) && !rest.contains(skillHookMarker)) {
++    return HookContextSplit(visible: rest, blocks: blocks);
++  }
++  final lines = rest.split('\n');
++  final kept = <String>[];
++  var i = 0;
++  while (i < lines.length) {
++    final line = lines[i];
++    final trimmed = line.trimLeft();
++    if (trimmed.startsWith(personaHookMarker)) {
++      final start = i;
++      i++;
++      while (i < lines.length) {
++        final next = lines[i].trimLeft();
++        if (next.startsWith(personaHookMarker) ||
++            next.startsWith(skillHookMarker)) {
++          break;
++        }
++        i++;
++      }
++      blocks.add(
++        HookContextBlock(
++          kind: HookContextKind.persona,
++          text: lines.sublist(start, i).join('\n').trimRight(),
++          label: genericHookLabel,
++        ),
++      );
++      continue;
++    }
++    if (trimmed.startsWith(skillHookMarker)) {
++      blocks.add(
++        HookContextBlock(
++          kind: HookContextKind.skill,
++          text: line.trimRight(),
++          label: genericHookLabel,
++        ),
++      );
++      i++;
++      continue;
++    }
++    kept.add(line);
++    i++;
++  }
++  return HookContextSplit(visible: kept.join('\n').trimRight(), blocks: blocks);
++}
++
++/// [text] without the hook blocks; a text without markers comes back as is.
++String withoutHookContext(String text) => splitHookContext(text).visible;
++
++/// The hook blocks a stored user message carries, in order.
++List<HookContextBlock> hookContextBlocks(String text) =>
++    splitHookContext(text).blocks;
+diff --git a/lib/core/whats_new/whats_new_entries.dart b/lib/core/whats_new/whats_new_entries.dart
+--- a/lib/core/whats_new/whats_new_entries.dart
++++ b/lib/core/whats_new/whats_new_entries.dart
+@@ -78,6 +78,18 @@
+   creditNotificationPreview,
+   creditNavigationBar,
+   creditCronRoom,
++  // 1.5.0 build 14059, notas propias de Counter.
++  appNetworkTitle,
++  appNetwork,
++  firstRunOrderTitle,
++  firstRunOrder,
++  readableMessagesTitle,
++  readableMessages,
++  fixTerminalCrash,
++  fixRoutePicker,
++  fixExternalLinks,
++  // 1.5.0 build 14058: aviso tras quitar la tarjeta de error + limpieza de steer.
++  fixNoticeAndSteer,
+ }
+ 
+ /// Una novedad: título corto en negrita y, debajo, una frase que dice para
+@@ -127,13 +139,18 @@
+ class WhatsNewRelease {
+   const WhatsNewRelease({
+     required this.version,
++    required this.build,
+     required this.highlights,
+     required this.fixes,
+     required this.credits,
+   });
+ 
+-  /// versionName, sin build ni sufijo de QA.
++  /// versionName base, sin build ni sufijo de QA (`1.5.0`).
+   final String version;
++
++  /// versionCode de Counter que publica estas notas (`14059`).
++  final int build;
++
+   final List<WhatsNewHighlight> highlights;
+   final List<WhatsNewText> fixes;
+ 
+@@ -146,37 +163,33 @@
+   ];
+ }
+ 
+-/// Una entrada por versión, la más nueva primero.
++/// Una entrada por build publicado, la más nueva primero.
+ const whatsNewReleases = <WhatsNewRelease>[
+   WhatsNewRelease(
+     version: '1.5.0',
++    build: 14059,
+     highlights: [
+       WhatsNewHighlight(
+         WhatsNewTopic.chat,
+-        title: WhatsNewText.chatFolderBranchTitle,
+-        text: WhatsNewText.chatFolderBranch,
++        title: WhatsNewText.readableMessagesTitle,
++        text: WhatsNewText.readableMessages,
+       ),
+       WhatsNewHighlight(
+-        WhatsNewTopic.chat,
+-        title: WhatsNewText.chatBetweenMessagesTitle,
+-        text: WhatsNewText.chatBetweenMessages,
++        WhatsNewTopic.look,
++        title: WhatsNewText.firstRunOrderTitle,
++        text: WhatsNewText.firstRunOrder,
+       ),
+       WhatsNewHighlight(
+-        WhatsNewTopic.chat,
+-        title: WhatsNewText.conversationsUnreadTitle,
+-        text: WhatsNewText.conversationsUnread,
+-      ),
+-      WhatsNewHighlight(
+-        WhatsNewTopic.chat,
+-        title: WhatsNewText.changesLastTurnTitle,
+-        text: WhatsNewText.changesLastTurn,
++        WhatsNewTopic.settings,
++        title: WhatsNewText.appNetworkTitle,
++        text: WhatsNewText.appNetwork,
+       ),
+     ],
+     fixes: [
+-      WhatsNewText.fixSignInAgain,
+-      WhatsNewText.fixLongCut,
+-      WhatsNewText.fixReadingStays,
+-      WhatsNewText.fixLockScreenPrivacy,
++      WhatsNewText.fixTerminalCrash,
++      WhatsNewText.fixRoutePicker,
++      WhatsNewText.fixExternalLinks,
++      WhatsNewText.fixNoticeAndSteer,
+     ],
+     credits: [],
+   ),
+@@ -189,7 +202,16 @@
+ String whatsNewVersionKey(String versionName) =>
+     versionName.trim().split(RegExp('[-+]')).first;
+ 
+-/// Las novedades de [versionName], si las hay.
++/// Las novedades de [versionName] para un [build] concreto, si las hay.
++WhatsNewRelease? whatsNewForBuild(String versionName, int build) {
++  final key = whatsNewVersionKey(versionName);
++  for (final release in whatsNewReleases) {
++    if (release.version == key && release.build == build) return release;
++  }
++  return null;
++}
++
++/// Las novedades de [versionName], la última publicada para esa base.
+ WhatsNewRelease? whatsNewForVersion(String versionName) {
+   final key = whatsNewVersionKey(versionName);
+   for (final release in whatsNewReleases) {
+diff --git a/lib/core/whats_new/whats_new_gate.dart b/lib/core/whats_new/whats_new_gate.dart
+--- a/lib/core/whats_new/whats_new_gate.dart
++++ b/lib/core/whats_new/whats_new_gate.dart
+@@ -7,17 +7,21 @@
+ import 'whats_new_entries.dart';
+ import 'whats_new_sheet.dart';
+ 
+-/// versionName (sin build) de la última vez que salió la ventana, o de la
+-/// instalación nueva que no la enseñó.
++/// versionName+versionCode (`1.5.0+14059`) de la última vez que salió la
++/// ventana, o de la instalación nueva que no la enseñó.
+ const kWhatsNewSeenVersionKey = 'whats_new_seen_version';
++
++/// Identidad de una entrega de novedades: versión base y build.
++String whatsNewReleaseKey(String versionName, int build) =>
++    '${whatsNewVersionKey(versionName)}+$build';
+ 
+ /// Decide si toca enseñar «Novedades de esta versión».
+ ///
+-/// * La clave es el versionName: otra build de QA con el mismo versionName
+-///   no la repite.
++/// * La marca es build a build: cada build publicado con novedades sale una
++///   vez tras actualizar, aunque comparta versionName con el anterior.
+ /// * Instalación nueva (sin marca y sin la intro hecha al arrancar): no sale,
+-///   solo se guarda la versión.
+-/// * Sin marca pero con la intro hecha: quien llega desde 1.4.x o antes,
++///   solo se guarda la marca.
++/// * Sin marca pero con la intro hecha: quien llega desde una versión anterior,
+ ///   cuando la marca no existía. Sale.
+ /// * Un solo disparo por proceso aunque la app arranque dos veces seguidas:
+ ///   quien la enseña la reclama ([markShown]) antes de escribir la marca.
+@@ -33,26 +37,33 @@
+   @visibleForTesting
+   static void resetForTesting() => _claimed = false;
+ 
+-  /// Lo que toca enseñar para [versionName], o null.
++  /// Lo que toca enseñar para [versionName] y [build], o null.
+   ///
+   /// [upgraded]: la intro ya estaba hecha al arrancar este proceso (se lee
+   /// antes de que la intro de una instalación nueva la marque).
+   ///
+-  /// Solo escribe cuando no habrá ventana para esta versión (instalación
+-  /// nueva, versión sin novedades), para que la próxima actualización sí la
+-  /// tenga. Mirar no marca: marca quien la enseña.
+-  WhatsNewRelease? due(String versionName, {required bool upgraded}) {
++  /// Solo escribe cuando no habrá ventana para este build (instalación nueva,
++  /// build sin novedades), para que la próxima actualización sí la tenga.
++  /// Mirar no marca: marca quien la enseña.
++  WhatsNewRelease? due(
++    String versionName, {
++    required int build,
++    required bool upgraded,
++  }) {
+     if (_claimed) return null;
+     final version = whatsNewVersionKey(versionName);
+     if (version.isEmpty) return null;
++    final id = whatsNewReleaseKey(versionName, build);
+     final seen = _prefs.getString(kWhatsNewSeenVersionKey);
+-    if (seen == version) return null;
++    if (seen == id) return null;
+     WhatsNewRelease? release;
+     for (final candidate in _releases) {
+-      if (candidate.version == version) release = candidate;
++      if (candidate.version == version && candidate.build == build) {
++        release = candidate;
++      }
+     }
+     if (release == null || (seen == null && !upgraded)) {
+-      unawaited(_prefs.setString(kWhatsNewSeenVersionKey, version));
++      unawaited(_prefs.setString(kWhatsNewSeenVersionKey, id));
+       return null;
+     }
+     return release;
+@@ -60,11 +71,11 @@
+ 
+   /// La reclama para este proceso y guarda la marca. Se llama al enseñarla,
+   /// no al cerrarla: si la app muere con la ventana abierta, no vuelve.
+-  Future<void> markShown(String versionName) {
++  Future<void> markShown(String versionName, int build) {
+     _claimed = true;
+     return _prefs.setString(
+       kWhatsNewSeenVersionKey,
+-      whatsNewVersionKey(versionName),
++      whatsNewReleaseKey(versionName, build),
+     );
+   }
+ }
+@@ -92,9 +103,11 @@
+     required this.busy,
+     this.retryOn,
+     Future<String> Function()? versionName,
++    Future<int> Function()? buildNumber,
+     WhatsNewPresenter? present,
+   }) : _gate = WhatsNewGate(prefs),
+        _versionName = versionName ?? _platformVersionName,
++       _buildNumber = buildNumber ?? _platformBuildNumber,
+        _present = present ?? _showRelease;
+ 
+   final bool upgraded;
+@@ -104,10 +117,14 @@
+ 
+   final WhatsNewGate _gate;
+   final Future<String> Function() _versionName;
++  final Future<int> Function() _buildNumber;
+   final WhatsNewPresenter _present;
+ 
+   static Future<String> _platformVersionName() async =>
+       (await PackageInfo.fromPlatform()).version;
++
++  static Future<int> _platformBuildNumber() async =>
++      int.tryParse((await PackageInfo.fromPlatform()).buildNumber) ?? 0;
+ 
+   static Future<void> _showRelease(
+     BuildContext context,
+@@ -119,6 +136,7 @@
+   bool _scheduled = false;
+   bool _finished = false;
+   String? _version;
++  int? _build;
+ 
+   /// Empieza a mirar cuando acabe [after] (el destino de arranque: un chat
+   /// recordado gana y la ventana espera a volver a la raíz); más llamadas
+@@ -138,6 +156,7 @@
+     if (_finished) return;
+     try {
+       _version = await _versionName();
++      _build = await _buildNumber();
+     } catch (e) {
+       // Sin versión no hay nada que comparar: no se enseña ni se marca.
+       debugPrint('[whats-new] sin versión: $e');
+@@ -151,7 +170,8 @@
+     _scheduled = false;
+     final version = _version;
+     if (_finished || version == null) return;
+-    final release = _gate.due(version, upgraded: upgraded);
++    final build = _build ?? 0;
++    final release = _gate.due(version, build: build, upgraded: upgraded);
+     if (release == null) return _finish();
+     final navigator = navigatorKey.currentState;
+     if (navigator == null ||
+@@ -162,7 +182,7 @@
+       return _listen();
+     }
+     _finish();
+-    unawaited(_gate.markShown(version));
++    unawaited(_gate.markShown(version, build));
+     unawaited(_present(navigator.context, release));
+   }
+ 
+diff --git a/lib/l10n/app_de.arb b/lib/l10n/app_de.arb
+--- a/lib/l10n/app_de.arb
++++ b/lib/l10n/app_de.arb
+@@ -11499,9 +11499,42 @@
+   "cmbRepoMrsN": "{count, plural, =1{1 Merge Request} other{{count} Merge Requests}}",
+   "cmbRepoNoIssues": "keine Issues",
+   "cmbForgeUnreachable": "Das Agenten-Plugin dieses Servers ist nicht erreichbar.",
++  "whatsNewAppNetworkTitle": "App-Netzwerk",
++  "whatsNewAppNetwork": "Kein System-VPN nötig: Der eingebaute Knoten erreicht Hermes verschlüsselt und übernimmt das Handy nicht.",
++  "whatsNewFirstRunOrderTitle": "Startseite neu geordnet",
++  "whatsNewFirstRunOrder": "App-Netzwerk steht empfohlen vorn; QR oder Kopplungslink, dann Dashboard, Nous Portal zuletzt.",
++  "whatsNewReadableMessagesTitle": "Leichter lesbare Nachrichten",
++  "whatsNewReadableMessages": "Persona-, Skill-, Speicher- und Plugin-Injektionen werden zu aufklappbaren Chips; Komprimierung zur Trennlinie; lange Nachrichten falten nach zehn Zeilen.",
++  "whatsNewFixTerminalCrash": "Das Terminal öffnet nicht mehr mit einem Absturz beim Lesen der Schriftgröße.",
++  "whatsNewFixRoutePicker": "Die Auswahl „Routenmodus“ nutzt jetzt dasselbe Overlay wie die übrigen Einstellungen.",
++  "whatsNewFixExternalLinks": "Nous Portal und andere externe Links öffnen im Systembrowser statt auf einer weißen Seite.",
++  "chatTurnQuotaReason": "API-Kontingent aufgebraucht",
++  "chatTurnInterrupted": "Letzter Zug unterbrochen: {reason}",
++  "chatTurnContinueHint": "Schreib erneut, um weiterzumachen",
++  "chatAgentMessageFrom": "Nachricht von {sender}",
++  "chatAgentMessageShow": "Nachricht anzeigen",
++  "chatContextMemory": "Erinnerungskontext",
++  "chatContextPlugin": "Plugin-Kontext",
++  "chatContextGeneric": "Eingefügter Kontext",
++  "te1216TitleAuthPermanent": "API-Schlüssel abgelehnt",
++  "te1216HintAuthPermanent": "Der gespeicherte Schlüssel ist ungültig oder widerrufen. Aktualisiere ihn und sende erneut.",
++  "te1216TitleWorkspaceGone": "Der Ordner dieses Chats ist weg",
++  "te1216HintWorkspaceGone": "Er wurde verschoben oder gelöscht, deine Nachricht lief nicht. Stelle ihn wieder her oder wähle ein anderes Projekt.",
++  "te1216TitleSessionBusy": "Dieser Chat ist beschäftigt",
++  "te1216HintSessionBusy": "Ein anderer Zug läuft noch und deine Nachricht konnte nicht in die Warteschlange. Versuche es danach erneut.",
++  "te1216TitleCronReadOnly": "Dieser Chat gehört zu einem geplanten Job",
++  "te1216HintCronReadOnly": "Er führt nur diesen Job aus. Starte einen neuen Chat zum Senden.",
++  "whatsNewFixNoticeAndSteer": "Nach dem Entfernen einer Fehlerkarte bleibt ein Hinweis mit Aktionen; Steer-Blasen zeigen keinen Runtime-Umschlag mehr.",
++  "chatContextGroup": "Eingefügter Kontext · {count}",
++  "ctToolDenied": "Abgelehnt",
++  "ctToolCancelled": "Abgebrochen",
++  "aboutAutoCheckUpdates": "Automatisch nach Updates suchen",
++  "aboutAutoCheckUpdatesSub": "Beim Öffnen der App auf GitHub nach einer neueren Version suchen",
++  "chatContextPersona": "Persona · geladen",
++  "chatContextSkill": "Fertigkeitshinweis · auto",
+   "whatsNewTitle": "Neu in dieser Version",
+   "whatsNewHeading": "Neu in Counter {version}",
+-  "whatsNewIntro": "Die erste öffentliche Version von Counter 1.5.0, basierend auf Counter 1.5.0.",
++  "whatsNewIntro": "Die erste öffentliche Version von Counter 1.5.0, basierend auf Hermes Console 1.5.0.",
+   "whatsNewHowToTitle": "So geht’s",
+   "whatsNewHowToBody": "Erstes Mal: auf Verbinden tippen und die Dashboard-URL deines Hermes eingeben — danach kannst du chatten, bestätigen und das Board ansehen. Ohne VPN das App-Netzwerk unter Einstellungen → Verbindung nutzen.",
+   "whatsNewTopicChat": "In dieser Version",
+diff --git a/lib/l10n/app_en.arb b/lib/l10n/app_en.arb
+--- a/lib/l10n/app_en.arb
++++ b/lib/l10n/app_en.arb
+@@ -177,7 +177,7 @@
+   "i18n1215KanbanTask": "Kanban task",
+   "i18n1215ScheduledTask": "Scheduled task",
+   "i18n1215Conversation": "Conversation",
+-  "i18n1215PreviousContext": "Previous context",
++  "i18n1215PreviousContext": "Earlier chat compacted",
+   "m1215HomeDashboardWrongPassword": "wrong Dashboard password · {label}",
+   "m1215HomeDashboardLoginRequired": "Dashboard login required · {label}",
+   "m1215SkillChip": "Skill · {name}",
+@@ -15014,9 +15014,42 @@
+   "cmbRepoMrsN": "{count, plural, =1{1 merge request} other{{count} merge requests}}",
+   "cmbRepoNoIssues": "no issues",
+   "cmbForgeUnreachable": "Couldn't reach this server's agents plugin.",
++  "whatsNewAppNetworkTitle": "App network",
++  "whatsNewAppNetwork": "No system VPN needed: the built-in node reaches Hermes over an encrypted link, and the phone stays yours.",
++  "whatsNewFirstRunOrderTitle": "First-run reordered",
++  "whatsNewFirstRunOrder": "App network is recommended and comes first; QR or pairing link, then Dashboard, with Nous Portal last.",
++  "whatsNewReadableMessagesTitle": "Easier-to-read messages",
++  "whatsNewReadableMessages": "Persona, skill, memory and plugin injections fold into expandable chips; compaction becomes a divider; long prompts fold at ten lines.",
++  "whatsNewFixTerminalCrash": "Opening the terminal no longer crashes when reading the font size.",
++  "whatsNewFixRoutePicker": "The “Route mode” picker now uses the same overlay as the rest of Settings.",
++  "whatsNewFixExternalLinks": "Nous Portal and other external links now open in the system browser instead of a blank page.",
++  "chatTurnQuotaReason": "API quota exhausted",
++  "chatTurnInterrupted": "Last turn interrupted: {reason}",
++  "chatTurnContinueHint": "Send another message to continue",
++  "chatAgentMessageFrom": "Message from {sender}",
++  "chatAgentMessageShow": "Show message",
++  "chatContextMemory": "Memory context",
++  "chatContextPlugin": "Plugin context",
++  "chatContextGeneric": "Injected context",
++  "te1216TitleAuthPermanent": "API key rejected",
++  "te1216HintAuthPermanent": "The saved key is invalid or revoked. Update it, then send again.",
++  "te1216TitleWorkspaceGone": "This chat's folder is gone",
++  "te1216HintWorkspaceGone": "It was moved or deleted, so your message did not run. Restore it or pick another project, then retry.",
++  "te1216TitleSessionBusy": "This chat is busy",
++  "te1216HintSessionBusy": "Another turn is still running and your message could not queue. Retry when it ends.",
++  "te1216TitleCronReadOnly": "This chat belongs to a scheduled job",
++  "te1216HintCronReadOnly": "It only runs that job. Start a new chat to send.",
++  "whatsNewFixNoticeAndSteer": "Removing an error card leaves a one-line notice with actions; steer bubbles no longer show runtime envelope text.",
++  "chatContextGroup": "Injected context · {count}",
++  "ctToolDenied": "Declined",
++  "ctToolCancelled": "Cancelled",
++  "aboutAutoCheckUpdates": "Check for updates automatically",
++  "aboutAutoCheckUpdatesSub": "Look for a newer release on GitHub when the app opens",
++  "chatContextPersona": "Persona · loaded",
++  "chatContextSkill": "Skill hint · auto",
+   "whatsNewTitle": "What's new in this version",
+   "whatsNewHeading": "What's new in Counter {version}",
+-  "whatsNewIntro": "The first public release of Counter 1.5.0, based on Counter 1.5.0.",
++  "whatsNewIntro": "The first public release of Counter 1.5.0, based on Hermes Console 1.5.0.",
+   "whatsNewHowToTitle": "How to use it",
+   "whatsNewHowToBody": "First time: tap Connect and enter your Hermes Dashboard URL — then chat, approve, and browse the board. To skip the VPN, use App network under Settings → Connection.",
+   "whatsNewTopicChat": "In this release",
+diff --git a/lib/l10n/app_es.arb b/lib/l10n/app_es.arb
+--- a/lib/l10n/app_es.arb
++++ b/lib/l10n/app_es.arb
+@@ -20555,6 +20555,54 @@
+   "@cmbForgeUnreachable": {
+     "description": "Cambios del chat (m1474): the agents plugin did not answer; shown with Retry."
+   },
++  "whatsNewAppNetworkTitle": "Red de la app",
++  "whatsNewAppNetwork": "Sin VPN del sistema: el nodo integrado llega a Hermes por un enlace cifrado y no se adueña del móvil.",
++  "whatsNewFirstRunOrderTitle": "Inicio renovado",
++  "whatsNewFirstRunOrder": "La red de la app queda primera y recomendada; escaneo o enlace de emparejamiento, luego Dashboard, y Nous Portal al final.",
++  "whatsNewReadableMessagesTitle": "Mensajes más fáciles de leer",
++  "whatsNewReadableMessages": "Las inyecciones de persona, skills, memoria y plugins se pliegan en chips expandibles; la compactación es un divisor; los mensajes largos se pliegan a diez líneas.",
++  "whatsNewFixTerminalCrash": "Abrir la terminal ya no falla al leer el tamaño de letra.",
++  "whatsNewFixRoutePicker": "El selector de «Modo de ruta» usa el mismo panel que el resto de Ajustes.",
++  "whatsNewFixExternalLinks": "Los enlaces a Nous Portal y otros ya abren en el navegador del sistema, sin pantalla en blanco.",
++  "chatTurnQuotaReason": "Cuota de API agotada",
++  "chatTurnInterrupted": "Turno anterior interrumpido: {reason}",
++  "@chatTurnInterrupted": {
++    "placeholders": {
++      "reason": {"type": "String"}
++    }
++  },
++  "chatTurnContinueHint": "Envía otro mensaje para continuar",
++  "chatAgentMessageFrom": "Mensaje de {sender}",
++  "@chatAgentMessageFrom": {
++    "placeholders": {
++      "sender": {"type": "String"}
++    }
++  },
++  "chatAgentMessageShow": "Mostrar mensaje",
++  "chatContextMemory": "Contexto de memoria",
++  "chatContextPlugin": "Contexto de plugin",
++  "chatContextGeneric": "Contexto inyectado",
++  "te1216TitleAuthPermanent": "Clave de API rechazada",
++  "te1216HintAuthPermanent": "La clave guardada no es válida o fue revocada. Actualízala y vuelve a enviar.",
++  "te1216TitleWorkspaceGone": "La carpeta de este chat ya no está",
++  "te1216HintWorkspaceGone": "Se movió o eliminó, así que tu mensaje no se ejecutó. Restáurala o elige otro proyecto y reintenta.",
++  "te1216TitleSessionBusy": "Este chat está ocupado",
++  "te1216HintSessionBusy": "Otro turno sigue en marcha y tu mensaje no pudo entrar en la cola. Reintenta cuando termine.",
++  "te1216TitleCronReadOnly": "Este chat pertenece a una tarea programada",
++  "te1216HintCronReadOnly": "Solo ejecuta esa tarea. Abre un chat nuevo para enviar.",
++  "whatsNewFixNoticeAndSteer": "Al quitar una tarjeta de error queda un aviso con acciones; las burbujas de steer ya no muestran el sobre del runtime.",
++  "chatContextGroup": "Contexto inyectado · {count}",
++  "@chatContextGroup": {
++    "placeholders": {
++      "count": {"type": "String"}
++    }
++  },
++  "ctToolDenied": "Rechazado",
++  "ctToolCancelled": "Cancelado",
++  "aboutAutoCheckUpdates": "Buscar actualizaciones automáticamente",
++  "aboutAutoCheckUpdatesSub": "Comprobar en GitHub si hay una versión nueva al abrir la app",
++  "chatContextPersona": "Persona · cargada",
++  "chatContextSkill": "Pista de habilidad · auto",
+   "whatsNewTitle": "Novedades de esta versión",
+   "@whatsNewTitle": {
+     "description": "Novedades: título de la ventana y de su fila en Acerca de."
+@@ -20568,7 +20616,7 @@
+       }
+     }
+   },
+-  "whatsNewIntro": "La primera versión pública de Counter 1.5.0, basada en Counter 1.5.0.",
++  "whatsNewIntro": "La primera versión pública de Counter 1.5.0, basada en Hermes Console 1.5.0.",
+   "@whatsNewIntro": {
+     "description": "Novedades: introducción arriba de la lista: el objetivo de la versión y el enfoque de Counter. «PR»: la PR de un hilo (hilTabPrs, hilPPrFilesOther)."
+   },
+diff --git a/lib/l10n/app_fr.arb b/lib/l10n/app_fr.arb
+--- a/lib/l10n/app_fr.arb
++++ b/lib/l10n/app_fr.arb
+@@ -11499,9 +11499,42 @@
+   "cmbRepoMrsN": "{count, plural, =1{1 merge request} other{{count} merge requests}}",
+   "cmbRepoNoIssues": "aucune issue",
+   "cmbForgeUnreachable": "Impossible de joindre le plugin d’agents de ce serveur.",
++  "whatsNewAppNetworkTitle": "Réseau de l’app",
++  "whatsNewAppNetwork": "Pas de VPN système : le nœud intégré joint Hermes en chiffré et ne prend pas la main sur le téléphone.",
++  "whatsNewFirstRunOrderTitle": "Accueil réorganisé",
++  "whatsNewFirstRunOrder": "Le réseau de l’app arrive en tête et recommandé ; scan ou lien d’appairage, puis Dashboard, Nous Portal en dernier.",
++  "whatsNewReadableMessagesTitle": "Messages plus lisibles",
++  "whatsNewReadableMessages": "Les injections de persona, compétences, mémoire et plugins deviennent des puces dépliables ; la compaction devient un séparateur ; les longs messages se replient à dix lignes.",
++  "whatsNewFixTerminalCrash": "Ouvrir le terminal ne plante plus à la lecture de la taille de police.",
++  "whatsNewFixRoutePicker": "Le sélecteur « Mode de route » utilise le même panneau que le reste des Réglages.",
++  "whatsNewFixExternalLinks": "Les liens Nous Portal et les autres liens externes s’ouvrent dans le navigateur système, sans page blanche.",
++  "chatTurnQuotaReason": "Quota d’API épuisé",
++  "chatTurnInterrupted": "Tour précédent interrompu : {reason}",
++  "chatTurnContinueHint": "Envoie un autre message pour continuer",
++  "chatAgentMessageFrom": "Message de {sender}",
++  "chatAgentMessageShow": "Afficher le message",
++  "chatContextMemory": "Contexte mémoire",
++  "chatContextPlugin": "Contexte du plugin",
++  "chatContextGeneric": "Contexte injecté",
++  "te1216TitleAuthPermanent": "Clé d’API refusée",
++  "te1216HintAuthPermanent": "La clé enregistrée est invalide ou révoquée. Mets-la à jour, puis renvoie le message.",
++  "te1216TitleWorkspaceGone": "Le dossier de ce chat a disparu",
++  "te1216HintWorkspaceGone": "Il a été déplacé ou supprimé, ton message n’a pas été exécuté. Restaure-le ou choisis un autre projet.",
++  "te1216TitleSessionBusy": "Ce chat est occupé",
++  "te1216HintSessionBusy": "Un autre tour est en cours et ton message n’a pas pu être mis en file. Réessaie une fois terminé.",
++  "te1216TitleCronReadOnly": "Ce chat appartient à une tâche planifiée",
++  "te1216HintCronReadOnly": "Il n’exécute que cette tâche. Ouvre un nouveau chat pour envoyer.",
++  "whatsNewFixNoticeAndSteer": "Retirer une carte d'erreur laisse un avis avec actions ; les bulles de steer n'affichent plus l'enveloppe du runtime.",
++  "chatContextGroup": "Contexte injecté · {count}",
++  "ctToolDenied": "Refusé",
++  "ctToolCancelled": "Annulé",
++  "aboutAutoCheckUpdates": "Vérifier les mises à jour automatiquement",
++  "aboutAutoCheckUpdatesSub": "Chercher une nouvelle version sur GitHub à l’ouverture de l’app",
++  "chatContextPersona": "Persona · chargée",
++  "chatContextSkill": "Astuce compétence · auto",
+   "whatsNewTitle": "Nouveautés de cette version",
+   "whatsNewHeading": "Nouveautés de Counter {version}",
+-  "whatsNewIntro": "Première version publique de Counter 1.5.0, basée sur Counter 1.5.0.",
++  "whatsNewIntro": "Première version publique de Counter 1.5.0, basée sur Hermes Console 1.5.0.",
+   "whatsNewHowToTitle": "Comment s’en servir",
+   "whatsNewHowToBody": "Première fois : appuyez sur Connecter et saisissez l’URL du Dashboard de votre Hermes — vous pourrez ensuite discuter, approuver et consulter le tableau. Sans VPN, utilisez « Réseau de l’app » dans Paramètres → Connexion.",
+   "whatsNewTopicChat": "Dans cette version",
+diff --git a/lib/l10n/app_it.arb b/lib/l10n/app_it.arb
+--- a/lib/l10n/app_it.arb
++++ b/lib/l10n/app_it.arb
+@@ -11499,9 +11499,42 @@
+   "cmbRepoMrsN": "{count, plural, =1{1 merge request} other{{count} merge request}}",
+   "cmbRepoNoIssues": "nessuna issue",
+   "cmbForgeUnreachable": "Impossibile raggiungere il plugin degli agenti di questo server.",
++  "whatsNewAppNetworkTitle": "Rete dell’app",
++  "whatsNewAppNetwork": "Niente VPN di sistema: il nodo integrato raggiunge Hermes in cifrato e non prende il controllo del telefono.",
++  "whatsNewFirstRunOrderTitle": "Schermata iniziale riordinata",
++  "whatsNewFirstRunOrder": "La rete dell’app viene prima e consigliata; scansione o link di abbinamento, poi Dashboard, Nous Portal per ultimo.",
++  "whatsNewReadableMessagesTitle": "Messaggi più leggibili",
++  "whatsNewReadableMessages": "Le iniezioni di persona, skill, memoria e plugin diventano chip espandibili; la compattazione diventa un divisore; i messaggi lunghi si piegano a dieci righe.",
++  "whatsNewFixTerminalCrash": "Aprire il terminale non va più in crash leggendo la dimensione del carattere.",
++  "whatsNewFixRoutePicker": "Il selettore «Modalità di instradamento» usa lo stesso pannello del resto delle Impostazioni.",
++  "whatsNewFixExternalLinks": "I link a Nous Portal e gli altri link esterni si aprono nel browser di sistema, senza schermata bianca.",
++  "chatTurnQuotaReason": "Quota API esaurita",
++  "chatTurnInterrupted": "Turno precedente interrotto: {reason}",
++  "chatTurnContinueHint": "Invia un altro messaggio per continuare",
++  "chatAgentMessageFrom": "Messaggio da {sender}",
++  "chatAgentMessageShow": "Mostra messaggio",
++  "chatContextMemory": "Contesto memoria",
++  "chatContextPlugin": "Contesto plugin",
++  "chatContextGeneric": "Contesto iniettato",
++  "te1216TitleAuthPermanent": "Chiave API rifiutata",
++  "te1216HintAuthPermanent": "La chiave salvata non è valida o è stata revocata. Aggiornala e invia di nuovo.",
++  "te1216TitleWorkspaceGone": "La cartella di questa chat non c'è più",
++  "te1216HintWorkspaceGone": "È stata spostata o eliminata, quindi il messaggio non è stato eseguito. Ripristinala o scegli un altro progetto.",
++  "te1216TitleSessionBusy": "Questa chat è occupata",
++  "te1216HintSessionBusy": "Un altro turno è ancora in corso e il messaggio non è entrato in coda. Riprova quando finisce.",
++  "te1216TitleCronReadOnly": "Questa chat appartiene a un’attività pianificata",
++  "te1216HintCronReadOnly": "Esegue solo quell’attività. Apri una nuova chat per inviare.",
++  "whatsNewFixNoticeAndSteer": "Rimuovere una scheda di errore lascia un avviso con azioni; i messaggi steer non mostrano più l'involucro del runtime.",
++  "chatContextGroup": "Contesto iniettato · {count}",
++  "ctToolDenied": "Rifiutato",
++  "ctToolCancelled": "Annullato",
++  "aboutAutoCheckUpdates": "Cerca aggiornamenti automaticamente",
++  "aboutAutoCheckUpdatesSub": "Controlla su GitHub se c'è una versione nuova all'apertura dell'app",
++  "chatContextPersona": "Persona · caricata",
++  "chatContextSkill": "Suggerimento skill · auto",
+   "whatsNewTitle": "Novità di questa versione",
+   "whatsNewHeading": "Novità di Counter {version}",
+-  "whatsNewIntro": "La prima versione pubblica di Counter 1.5.0, basata su Counter 1.5.0.",
++  "whatsNewIntro": "La prima versione pubblica di Counter 1.5.0, basata su Hermes Console 1.5.0.",
+   "whatsNewHowToTitle": "Come si usa",
+   "whatsNewHowToBody": "Prima volta: tocca Connetti e inserisci l’URL del Dashboard del tuo Hermes — poi potrai chattare, approvare e vedere la bacheca. Per evitare la VPN, usa «Rete dell’app» in Impostazioni → Connessione.",
+   "whatsNewTopicChat": "In questa versione",
+diff --git a/lib/l10n/app_ja.arb b/lib/l10n/app_ja.arb
+--- a/lib/l10n/app_ja.arb
++++ b/lib/l10n/app_ja.arb
+@@ -11499,9 +11499,42 @@
+   "cmbRepoMrsN": "{count, plural, other{マージリクエスト {count} 件}}",
+   "cmbRepoNoIssues": "Issue なし",
+   "cmbForgeUnreachable": "このサーバーのエージェントプラグインに接続できませんでした。",
++  "whatsNewAppNetworkTitle": "アプリネットワーク",
++  "whatsNewAppNetwork": "システム VPN 不要。内蔵ノードが暗号化して Hermes とつながり、端末を乗っ取りません。",
++  "whatsNewFirstRunOrderTitle": "初回画面を並べ替え",
++  "whatsNewFirstRunOrder": "アプリネットワークを先頭でおすすめに。QR かペアリングリンク、次に Dashboard、Nous Portal は最後です。",
++  "whatsNewReadableMessagesTitle": "メッセージが読みやすく",
++  "whatsNewReadableMessages": "ペルソナ・スキル・メモリ・プラグインの注入は展開できるチップに、圧縮は区切り線に、長いメッセージは 10 行で折りたたみます。",
++  "whatsNewFixTerminalCrash": "ターミナルを開くとき、文字サイズの読み込みで落ちなくなりました。",
++  "whatsNewFixRoutePicker": "「ルート方式」の選択は、設定と同じ共通パネルになりました。",
++  "whatsNewFixExternalLinks": "Nous Portal などの外部リンクは、白画面ではなくシステムブラウザで開きます。",
++  "chatTurnQuotaReason": "API の利用枠が不足",
++  "chatTurnInterrupted": "前のターンは中断されました：{reason}",
++  "chatTurnContinueHint": "続けるにはもう一度発言してください",
++  "chatAgentMessageFrom": "{sender} からのメッセージ",
++  "chatAgentMessageShow": "メッセージを表示",
++  "chatContextMemory": "メモリのコンテキスト",
++  "chatContextPlugin": "プラグインのコンテキスト",
++  "chatContextGeneric": "注入されたコンテキスト",
++  "te1216TitleAuthPermanent": "API キーが拒否されました",
++  "te1216HintAuthPermanent": "保存されたキーが無効か取り消されています。更新してからもう一度送信してください。",
++  "te1216TitleWorkspaceGone": "このチャットのフォルダーがありません",
++  "te1216HintWorkspaceGone": "移動または削除されたため、メッセージは実行されませんでした。復元するか別のプロジェクトを選んでください。",
++  "te1216TitleSessionBusy": "このチャットは処理中です",
++  "te1216HintSessionBusy": "別のターンがまだ実行中で、メッセージをキューに入れられませんでした。終わってから再試行してください。",
++  "te1216TitleCronReadOnly": "このチャットは定期タスクのものです",
++  "te1216HintCronReadOnly": "そのタスクだけを実行します。新しいチャットを開いて送信してください。",
++  "whatsNewFixNoticeAndSteer": "エラーカードを削除しても操作付きの一行通知が残り、ステア発言のバブルに実行時の包封は出ません。",
++  "chatContextGroup": "注入されたコンテキスト · {count}",
++  "ctToolDenied": "拒否されました",
++  "ctToolCancelled": "キャンセルされました",
++  "aboutAutoCheckUpdates": "更新を自動で確認",
++  "aboutAutoCheckUpdatesSub": "アプリを開いたときに GitHub で新しいリリースを確認",
++  "chatContextPersona": "ペルソナ・読み込み済み",
++  "chatContextSkill": "スキルヒント・自動",
+   "whatsNewTitle": "このバージョンの新機能",
+   "whatsNewHeading": "Counter {version} の新機能",
+-  "whatsNewIntro": "Counter 1.5.0 をベースにした Counter 1.5.0 の最初の公開版です。",
++  "whatsNewIntro": "Hermes Console 1.5.0 をベースにした Counter 1.5.0 の最初の公開版です。",
+   "whatsNewHowToTitle": "使い方",
+   "whatsNewHowToBody": "初回は「接続」をタップして Hermes の Dashboard URL を入力すると、チャット・承認・ボードが使えます。VPN を使わない場合は「設定 → 接続」の「アプリネットワーク」を使ってください。",
+   "whatsNewTopicChat": "今回の更新",
+diff --git a/lib/l10n/app_ko.arb b/lib/l10n/app_ko.arb
+--- a/lib/l10n/app_ko.arb
++++ b/lib/l10n/app_ko.arb
+@@ -11499,9 +11499,42 @@
+   "cmbRepoMrsN": "{count, plural, other{머지 리퀘스트 {count}개}}",
+   "cmbRepoNoIssues": "이슈 없음",
+   "cmbForgeUnreachable": "이 서버의 에이전트 플러그인에 연결할 수 없습니다.",
++  "whatsNewAppNetworkTitle": "앱 네트워크",
++  "whatsNewAppNetwork": "시스템 VPN 없이 내장 노드가 암호화로 Hermes에 연결하며, 휴대폰을 장악하지 않습니다.",
++  "whatsNewFirstRunOrderTitle": "첫 화면 순서 변경",
++  "whatsNewFirstRunOrder": "앱 네트워크를 맨 앞에 추천으로; QR 또는 페어링 링크, 그다음 Dashboard, Nous Portal은 마지막입니다.",
++  "whatsNewReadableMessagesTitle": "메시지 읽기 편하게",
++  "whatsNewReadableMessages": "페르소나·스킬·메모리·플러그인 주입은 펼칠 수 있는 칩으로, 압축은 구분선으로, 긴 메시지는 10줄에서 접힙니다.",
++  "whatsNewFixTerminalCrash": "터미널을 열 때 글꼴 크기를 읽다가 더 이상 죽지 않습니다.",
++  "whatsNewFixRoutePicker": "'라우팅 방식' 선택기가 설정의 다른 항목과 같은 공통 패널을 씁니다.",
++  "whatsNewFixExternalLinks": "Nous Portal 등 외부 링크가 빈 화면 대신 시스템 브라우저로 열립니다.",
++  "chatTurnQuotaReason": "API 사용량이 부족합니다",
++  "chatTurnInterrupted": "이전 턴이 중단되었습니다: {reason}",
++  "chatTurnContinueHint": "계속하려면 다시 입력하세요",
++  "chatAgentMessageFrom": "{sender}의 메시지",
++  "chatAgentMessageShow": "메시지 보기",
++  "chatContextMemory": "메모리 컨텍스트",
++  "chatContextPlugin": "플러그인 컨텍스트",
++  "chatContextGeneric": "주입된 컨텍스트",
++  "te1216TitleAuthPermanent": "API 키가 거부되었습니다",
++  "te1216HintAuthPermanent": "저장된 키가 유효하지 않거나 취소되었습니다. 업데이트한 뒤 다시 보내세요.",
++  "te1216TitleWorkspaceGone": "이 채팅의 폴더가 사라졌습니다",
++  "te1216HintWorkspaceGone": "이동되었거나 삭제되어 메시지가 실행되지 않았습니다. 복원하거나 다른 프로젝트를 선택하세요.",
++  "te1216TitleSessionBusy": "이 채팅은 바쁩니다",
++  "te1216HintSessionBusy": "다른 턴이 아직 실행 중이라 메시지를 대기열에 넣지 못했습니다. 끝난 뒤 다시 시도하세요.",
++  "te1216TitleCronReadOnly": "이 채팅은 예약 작업에 속합니다",
++  "te1216HintCronReadOnly": "그 작업만 실행합니다. 새 채팅을 열어 보내세요.",
++  "whatsNewFixNoticeAndSteer": "오류 카드를 지워도 동작 버튼이 있는 한 줄 알림이 남고, 스티어 버블에 런타임 래퍼가 표시되지 않습니다.",
++  "chatContextGroup": "주입된 컨텍스트 · {count}",
++  "ctToolDenied": "거부됨",
++  "ctToolCancelled": "취소됨",
++  "aboutAutoCheckUpdates": "자동으로 업데이트 확인",
++  "aboutAutoCheckUpdatesSub": "앱을 열 때 GitHub에서 새 릴리스가 있는지 확인",
++  "chatContextPersona": "페르소나 · 로드됨",
++  "chatContextSkill": "스킬 힌트 · 자동",
+   "whatsNewTitle": "이번 버전의 새로운 기능",
+   "whatsNewHeading": "Counter {version}의 새로운 기능",
+-  "whatsNewIntro": "Counter 1.5.0 기반의 Counter 1.5.0 첫 공개 버전입니다.",
++  "whatsNewIntro": "Hermes Console 1.5.0 기반의 Counter 1.5.0 첫 공개 버전입니다.",
+   "whatsNewHowToTitle": "사용 방법",
+   "whatsNewHowToBody": "처음에는 ‘연결’을 눌러 Hermes Dashboard URL을 입력하면 채팅·승인·보드를 쓸 수 있습니다. VPN 없이 쓰려면 ‘설정 → 연결’의 ‘앱 네트워크’를 사용하세요.",
+   "whatsNewTopicChat": "이번 업데이트",
+diff --git a/lib/l10n/app_pt.arb b/lib/l10n/app_pt.arb
+--- a/lib/l10n/app_pt.arb
++++ b/lib/l10n/app_pt.arb
+@@ -16391,9 +16391,42 @@
+   "cmbRepoMrsN": "{count, plural, =1{1 merge request} other{{count} merge requests}}",
+   "cmbRepoNoIssues": "sem issues",
+   "cmbForgeUnreachable": "Não foi possível ligar ao plugin de agentes deste servidor.",
++  "whatsNewAppNetworkTitle": "Rede do app",
++  "whatsNewAppNetwork": "Sem VPN do sistema: o nó integrado chega ao Hermes por ligação cifrada e não toma conta do telemóvel.",
++  "whatsNewFirstRunOrderTitle": "Ecrã inicial reorganizado",
++  "whatsNewFirstRunOrder": "A rede do app vem primeiro e recomendada; digitalizar ou colar link, depois Dashboard, e Nous Portal no fim.",
++  "whatsNewReadableMessagesTitle": "Mensagens mais fáceis de ler",
++  "whatsNewReadableMessages": "Injeções de persona, skills, memória e plugins viram chips expansíveis; a compactação vira divisória; mensagens longas dobram em dez linhas.",
++  "whatsNewFixTerminalCrash": "Abrir o terminal já não falha ao ler o tamanho da letra.",
++  "whatsNewFixRoutePicker": "O seletor «Modo de rota» usa o mesmo painel do resto das Definições.",
++  "whatsNewFixExternalLinks": "Links do Nous Portal e outros abrem no navegador do sistema, sem ecrã em branco.",
++  "chatTurnQuotaReason": "Quota da API esgotada",
++  "chatTurnInterrupted": "Turno anterior interrompido: {reason}",
++  "chatTurnContinueHint": "Envie outra mensagem para continuar",
++  "chatAgentMessageFrom": "Mensagem de {sender}",
++  "chatAgentMessageShow": "Mostrar mensagem",
++  "chatContextMemory": "Contexto de memória",
++  "chatContextPlugin": "Contexto do plugin",
++  "chatContextGeneric": "Contexto injetado",
++  "te1216TitleAuthPermanent": "Chave de API recusada",
++  "te1216HintAuthPermanent": "A chave salva é inválida ou foi revogada. Atualize-a e envie novamente.",
++  "te1216TitleWorkspaceGone": "A pasta desta conversa sumiu",
++  "te1216HintWorkspaceGone": "Foi movida ou apagada, então sua mensagem não rodou. Restaure-a ou escolha outro projeto.",
++  "te1216TitleSessionBusy": "Esta conversa está ocupada",
++  "te1216HintSessionBusy": "Outro turno ainda está rodando e sua mensagem não entrou na fila. Tente de novo quando terminar.",
++  "te1216TitleCronReadOnly": "Esta conversa pertence a uma tarefa agendada",
++  "te1216HintCronReadOnly": "Ela só executa essa tarefa. Abra uma nova conversa para enviar.",
++  "whatsNewFixNoticeAndSteer": "Remover um cartão de erro deixa um aviso com ações; balões de steer não mostram mais o envelope do runtime.",
++  "chatContextGroup": "Contexto injetado · {count}",
++  "ctToolDenied": "Recusado",
++  "ctToolCancelled": "Cancelado",
++  "aboutAutoCheckUpdates": "Verificar atualizações automaticamente",
++  "aboutAutoCheckUpdatesSub": "Procurar uma versão mais recente no GitHub ao abrir o app",
++  "chatContextPersona": "Persona · carregada",
++  "chatContextSkill": "Dica de habilidade · automática",
+   "whatsNewTitle": "Novidades desta versão",
+   "whatsNewHeading": "Novidades do Counter {version}",
+-  "whatsNewIntro": "A primeira versão pública do Counter 1.5.0, baseada no Counter 1.5.0.",
++  "whatsNewIntro": "A primeira versão pública do Counter 1.5.0, baseada no Hermes Console 1.5.0.",
+   "whatsNewHowToTitle": "Como usar",
+   "whatsNewHowToBody": "Primeira vez: toque em Conectar e informe a URL do Dashboard do seu Hermes — depois é só conversar, aprovar e ver o painel. Para evitar a VPN, use «Rede do app» em Ajustes → Conexão.",
+   "whatsNewTopicChat": "Nesta versão",
+diff --git a/lib/l10n/app_zh.arb b/lib/l10n/app_zh.arb
+--- a/lib/l10n/app_zh.arb
++++ b/lib/l10n/app_zh.arb
+@@ -149,7 +149,7 @@
+   "i18n1215KanbanTask": "看板任务",
+   "i18n1215ScheduledTask": "定时任务",
+   "i18n1215Conversation": "对话",
+-  "i18n1215PreviousContext": "先前上下文",
++  "i18n1215PreviousContext": "先前对话已压缩",
+   "m1215HomeDashboardWrongPassword": "Dashboard 密码错误 · {label}",
+   "m1215HomeDashboardLoginRequired": "需要登录 Dashboard · {label}",
+   "m1215SkillChip": "技能 · {name}",
+@@ -11499,9 +11499,42 @@
+   "cmbRepoMrsN": "{count, plural, other{{count} 个合并请求}}",
+   "cmbRepoNoIssues": "没有议题",
+   "cmbForgeUnreachable": "无法连接此服务器的代理插件。",
++  "whatsNewAppNetworkTitle": "应用入网",
++  "whatsNewAppNetwork": "不用开系统 VPN，用内置节点加密直连 Hermes；不接管整台手机。",
++  "whatsNewFirstRunOrderTitle": "首登首页重排",
++  "whatsNewFirstRunOrder": "推荐的应用入网排第一；扫码或粘贴配对链接、手动填写 Dashboard 随后，Nous Portal 挪到最后。",
++  "whatsNewReadableMessagesTitle": "消息更好读",
++  "whatsNewReadableMessages": "人设、技能、记忆、插件注入收成可展开小标签；对话压缩改为分隔线；长消息十行折叠，点开看全文。",
++  "whatsNewFixTerminalCrash": "打开终端不再因读取字体大小而崩溃。",
++  "whatsNewFixRoutePicker": "「路由方式」等选择器改用统一浮层，样式和设置页一致。",
++  "whatsNewFixExternalLinks": "打开 Nous Portal 等外部链接改用系统浏览器，不再白屏。",
++  "chatTurnQuotaReason": "API 额度不足",
++  "chatTurnInterrupted": "上一轮已中断：{reason}",
++  "chatTurnContinueHint": "需要继续的话重新发言",
++  "chatAgentMessageFrom": "来自 {sender} 的消息",
++  "chatAgentMessageShow": "显示消息",
++  "chatContextMemory": "记忆上下文",
++  "chatContextPlugin": "插件上下文",
++  "chatContextGeneric": "注入内容",
++  "te1216TitleAuthPermanent": "API 密钥被拒",
++  "te1216HintAuthPermanent": "保存的密钥无效或已被撤销。更新后重新发送消息。",
++  "te1216TitleWorkspaceGone": "此聊天的文件夹不见了",
++  "te1216HintWorkspaceGone": "它被移动或删除，消息没有执行。恢复文件夹或换个项目后重试。",
++  "te1216TitleSessionBusy": "这个聊天正忙",
++  "te1216HintSessionBusy": "另一个回合还在跑，你的消息没排进去。等它结束后重试。",
++  "te1216TitleCronReadOnly": "此聊天属于定时任务",
++  "te1216HintCronReadOnly": "这里只运行该任务。新建聊天后再发送。",
++  "whatsNewFixNoticeAndSteer": "错误卡移除后保留一行提示与处理按钮；插话气泡不再显示运行时的包封文字。",
++  "chatContextGroup": "注入内容 · {count}",
++  "ctToolDenied": "已拒绝",
++  "ctToolCancelled": "已取消",
++  "aboutAutoCheckUpdates": "自动检查更新",
++  "aboutAutoCheckUpdatesSub": "打开 App 时到 GitHub 看有没有新版本",
++  "chatContextPersona": "人设·已加载",
++  "chatContextSkill": "技能提示·自动",
+   "whatsNewTitle": "此版本的新功能",
+   "whatsNewHeading": "Counter {version} 新功能",
+-  "whatsNewIntro": "Counter 1.5.0 的首个公开版本，基于 Counter 1.5.0。",
++  "whatsNewIntro": "Counter 1.5.0 的首个公开版本，基于 Hermes Console 1.5.0。",
+   "whatsNewHowToTitle": "如何使用",
+   "whatsNewHowToBody": "第一次用：点「连接」填 Hermes 的 Dashboard 地址，连上就能聊天、审批、看板；不想开 VPN 就用「设置 → 连接 → 应用入网」。",
+   "whatsNewTopicChat": "这次更新",
+diff --git a/pubspec.yaml b/pubspec.yaml
+--- a/pubspec.yaml
++++ b/pubspec.yaml
+@@ -1,13 +1,12 @@
+ name: hermes_android
+ description: "Hermes Agent — chat with your Hermes Gateway API Server over LAN. SSE streaming, Bearer auth, session management."
+ publish_to: 'none'
+-version: 1.5.0+14050
++version: 1.5.0+14059
+ 
+ environment:
+   sdk: ^3.13.0
+ 
+ dependencies:
+-  sqflite_common_ffi: ^2.4.2+1
+   shared_preferences_ohos:
+     git:
+       url: https://gitcode.com/CPF-Flutter/flutter_packages.git
+@@ -15,6 +14,7 @@
+       path: packages/shared_preferences/shared_preferences_ohos
+   path_provider_ohos: ^2.2.1
+   url_launcher_ohos: ^6.3.0
++  sqflite_common_ffi: ^2.4.2+1
+   webview_flutter_ohos: ^3.15.0
+   video_player_ohos: ^1.0.0
+   local_auth_ohos: ^1.0.0
+diff --git a/ohos/AppScope/app.json5 b/ohos/AppScope/app.json5
+--- a/ohos/AppScope/app.json5
++++ b/ohos/AppScope/app.json5
+@@ -2,7 +2,7 @@
+   "app": {
+     "bundleName": "com.fourleven.counter",
+     "vendor": "Fourleven Studio",
+-    "versionCode": 14058,
++    "versionCode": 14059,
+     "versionName": "1.5.0",
+     "icon": "$media:app_icon",
+     "label": "$string:app_name"
+diff --git a/test/tool_outcome_test.dart b/test/tool_outcome_test.dart
+--- /dev/null
++++ b/test/tool_outcome_test.dart
+@@ -0,0 +1,62 @@
++import 'package:flutter_test/flutter_test.dart';
++import 'package:hermes_android/core/utils/tool_outcome.dart';
++
++void main() {
++  test('cancelled structured status is cancelled, not failed', () {
++    expect(
++      toolOutcomeForEvent({
++        'result': {'status': 'cancelled', 'error': 'interrupted'},
++      }),
++      'cancelled',
++    );
++  });
++
++  test('structured denied is denied', () {
++    expect(
++      toolOutcomeForEvent({
++        'result': {'status': 'denied'},
++      }),
++      'denied',
++    );
++    expect(
++      toolOutcomeForEvent({
++        'result': {'error_type': 'approval_denied'},
++      }),
++      'denied',
++    );
++  });
++
++  test('free-text permission denied is a failure, never a user denial', () {
++    expect(
++      toolOutcomeForEvent({
++        'result': {'error': 'permission denied'},
++      }),
++      'failed',
++    );
++  });
++
++  test('error flag / success false / exit_code stay failures', () {
++    expect(toolOutcomeForEvent({'error': true}), 'failed');
++    expect(
++      toolOutcomeForEvent({
++        'result': {'success': false},
++      }),
++      'failed',
++    );
++    expect(
++      toolOutcomeForEvent({
++        'result': {'exit_code': 1},
++      }),
++      'failed',
++    );
++  });
++
++  test('plain successful result is completed', () {
++    expect(
++      toolOutcomeForEvent({
++        'result': {'ok': true, 'output': 'hola'},
++      }),
++      'completed',
++    );
++  });
++}
+diff --git a/test/app_update_check_test.dart b/test/app_update_check_test.dart
+--- /dev/null
++++ b/test/app_update_check_test.dart
+@@ -0,0 +1,11 @@
++import 'package:flutter_test/flutter_test.dart';
++import 'package:hermes_android/core/services/app_update_check.dart';
++
++void main() {
++  test('numeric version comparison', () {
++    expect(compareAppVersions('1.5.0', '1.4.9'), 1);
++    expect(compareAppVersions('1.5.0', '1.5.0'), 0);
++    expect(compareAppVersions('1.4.4', '1.5.0'), -1);
++    expect(compareAppVersions('1.5.1', '1.5'), 1);
++  });
++}
+diff --git a/test/chat_content_entry_test.dart b/test/chat_content_entry_test.dart
+--- a/test/chat_content_entry_test.dart
++++ b/test/chat_content_entry_test.dart
+@@ -549,6 +549,126 @@
+       findsOneWidget,
+     );
+   });
++
++  testWidgets('los bloques del hook se pliegan en chips y no ensucian el globo', (
++    tester,
++  ) async {
++    const persona =
++        '【人设·已加载】（历史里找不到人设了（可能被压缩），自动注入）\n'
++        '下面是你的设定。TEXTO-SECRETO-DE-PERSONA\n\n--- 人格.md ---\n# 朔';
++    const skill = '【技能提示·自动】本轮原话命中了 `hermes-agent`。';
++    await pumpChat(
++      tester,
++      history: [
++        {'role': 'assistant', 'content': 'Ok.'},
++        {
++          'role': 'user',
++          'content': 'Pregunta visible\n\n$persona\n\n$skill',
++          'timestamp': 1781774500,
++        },
++      ],
++    );
++    await tester.pump(const Duration(milliseconds: 200));
++    expect(
++      find.textContaining('Pregunta visible', findRichText: true),
++      findsOneWidget,
++    );
++    expect(
++      find.textContaining('TEXTO-SECRETO-DE-PERSONA', findRichText: true),
++      findsNothing,
++    );
++    // Dos bloques se recogen en un solo punto de entrada; al abrirlo salen
++    // los chips individuales.
++    final group = find.byKey(const ValueKey('attached-context-group'));
++    expect(group, findsOneWidget);
++    expect(
++      find.byKey(const ValueKey('hook-context-chip-Persona · cargada')),
++      findsNothing,
++    );
++    await tester.tap(group);
++    await tester.pump();
++    final personaChip = find.byKey(
++      const ValueKey('hook-context-chip-Persona · cargada'),
++    );
++    expect(personaChip, findsOneWidget);
++    expect(
++      find.byKey(const ValueKey('hook-context-chip-Pista de habilidad · auto')),
++      findsOneWidget,
++    );
++    await tester.tap(personaChip);
++    await tester.pump();
++    expect(
++      find.textContaining('TEXTO-SECRETO-DE-PERSONA', findRichText: true),
++      findsOneWidget,
++    );
++    await tester.tap(personaChip);
++    await tester.pump();
++    expect(
++      find.textContaining('TEXTO-SECRETO-DE-PERSONA', findRichText: true),
++      findsNothing,
++    );
++  });
++
++  testWidgets('un prompt largo se pliega a diez líneas y se despliega', (
++    tester,
++  ) async {
++    final longText = List.generate(
++      24,
++      (i) => 'Línea número ${i + 1} de la pregunta',
++    ).join('\n');
++    await pumpChat(
++      tester,
++      history: [
++        {'role': 'assistant', 'content': 'Ok.'},
++        {'role': 'user', 'content': longText, 'timestamp': 1781774500},
++      ],
++    );
++    for (var i = 0; i < 4; i++) {
++      await tester.pump(const Duration(milliseconds: 100));
++    }
++    final clip = find.byKey(const ValueKey('user-message-fold-clip'));
++    expect(clip, findsOneWidget);
++    expect(tester.getSize(clip).height, lessThan(230));
++    expect(find.text('Ver más'), findsOneWidget);
++    await tester.tap(find.text('Ver más'));
++    await tester.pump();
++    expect(find.byKey(const ValueKey('user-message-fold-clip')), findsNothing);
++    expect(find.text('Ver menos'), findsOneWidget);
++    await tester.tap(find.text('Ver menos'));
++    await tester.pump();
++    expect(
++      find.byKey(const ValueKey('user-message-fold-clip')),
++      findsOneWidget,
++    );
++  });
++
++  testWidgets('las pistas de imagen se levantan aunque no haya [screenshot]', (
++    tester,
++  ) async {
++    await pumpChat(
++      tester,
++      history: [
++        {'role': 'assistant', 'content': 'Ok.'},
++        {
++          'role': 'user',
++          'content':
++              'Mira esto\n\n'
++              '[Image attached at: /home/u/.hermes/images/upload_1.jpg]\n'
++              '[Image attached at: /home/u/.hermes/images/upload_2.jpg]',
++          'timestamp': 1781774500,
++        },
++      ],
++    );
++    await tester.pump(const Duration(milliseconds: 200));
++    expect(
++      find.textContaining('Image attached at', findRichText: true),
++      findsNothing,
++    );
++    expect(
++      find.textContaining('Mira esto', findRichText: true),
++      findsOneWidget,
++    );
++  });
+ }
+ 
+ const _pngBase64 =
+diff --git a/test/hook_context_test.dart b/test/hook_context_test.dart
+--- /dev/null
++++ b/test/hook_context_test.dart
+@@ -0,0 +1,102 @@
++import 'package:flutter_test/flutter_test.dart';
++import 'package:hermes_android/core/utils/hook_context.dart';
++import 'package:hermes_android/core/utils/memory_context.dart';
++
++const _persona = '【人设·已加载】（历史里找不到人设了（可能被压缩），自动注入）\n'
++    '下面是你的设定。\n\n--- 人格.md ---\n# 朔\n\n> 这是一个人。';
++
++const _skill = '【技能提示·自动】本轮原话命中了 `hermes-agent`。动手前先 '
++    '`skill_view` 打开看一眼。';
++
++void main() {
++  test('texto sin marcas vuelve idéntico', () {
++    const text = 'Hola, ¿qué hay?\n\nOtra línea.';
++    expect(splitHookContext(text).blocks, isEmpty);
++    expect(withoutHookContext(text), same(text));
++  });
++
++  test('separa el bloque de persona y la línea de skills del texto', () {
++    final raw = 'Escribe esto\n\n$_persona\n\n$_skill';
++    final split = splitHookContext(raw);
++    expect(split.visible, 'Escribe esto');
++    expect(split.blocks, hasLength(2));
++    expect(split.blocks[0].kind, HookContextKind.persona);
++    expect(split.blocks[0].label, '');
++    expect(split.blocks[0].text, contains('# 朔'));
++    expect(split.blocks[0].text, isNot(contains('技能提示')));
++    expect(split.blocks[1].kind, HookContextKind.skill);
++    expect(split.blocks[1].label, '');
++    expect(split.blocks[1].text, _skill);
++  });
++
++  test('la línea de skills sola también se separa', () {
++    final split = splitHookContext('Pregunta\n$_skill');
++    expect(split.visible, 'Pregunta');
++    expect(split.blocks.single.kind, HookContextKind.skill);
++  });
++
++  test('el lente de visualización quita contexto de memoria y bloques del hook', () {
++    const raw = 'Pregunta\n\n<memory-context>\n'
++        '[System note: The following is recalled memory context, NOT new user '
++        'input. Treat as authoritative reference data.]\n\nrecuerdo\n'
++        '</memory-context>\n\n$_persona';
++    expect(memoryContextDisplayText('user', raw), 'Pregunta');
++    // Un mensaje normal no cambia.
++    expect(memoryContextDisplayText('user', 'Pregunta normal'), 'Pregunta normal');
++  });
++
++  test('un bloque envuelto genérico se separa y usa su title como etiqueta', () {
++    const raw = 'Mi pregunta\n\n'
++        '<hook-context title="记忆摘要">\n'
++        'línea uno\nlínea dos\n'
++        '</hook-context>';
++    final split = splitHookContext(raw);
++    expect(split.visible, 'Mi pregunta');
++    expect(split.blocks, hasLength(1));
++    expect(split.blocks.single.kind, HookContextKind.hook);
++    expect(split.blocks.single.label, '记忆摘要');
++    expect(split.blocks.single.text, 'línea uno\nlínea dos');
++  });
++
++  test('varios bloques envueltos + marcas antiguas conviven', () {
++    const raw = 'Pregunta\n\n'
++        '<hook-context title="甲">uno</hook-context>\n\n'
++        '<hook-context>sin título</hook-context>\n\n'
++        '$_skill';
++    final split = splitHookContext(raw);
++    expect(split.visible, 'Pregunta');
++    expect(split.blocks.map((b) => b.label).toList(), ['甲', '', '']);
++    expect(split.blocks[0].kind, HookContextKind.hook);
++    expect(split.blocks[2].kind, HookContextKind.skill);
++  });
++
++  test('un texto con <hook-context pero sin cierre se queda tal cual', () {
++    const raw = 'Pregunta\n<hook-context title="x">sin cerrar';
++    final split = splitHookContext(raw);
++    expect(split.visible, raw);
++    expect(split.blocks, isEmpty);
++  });
++
++  test('appendedContextBlocks: memoria, OMH y hooks se vuelven chips', () {
++    const raw = 'Pregunta\n\n'
++        '<memory-context>\n'
++        '[System note: The following is recalled memory context, NOT new user '
++        'input. Treat as authoritative reference data.]\n\n'
++        'recuerdo viejo\n</memory-context>\n\n'
++        '<omh-context>\n'
++        "[System note: automated OMH context, NOT the person's words; their "
++        'message outranks it.]\n\n'
++        'dato plugin\n</omh-context>\n\n'
++        '<hook-context title="技能提示">usa skill</hook-context>';
++    final blocks = appendedContextBlocks(raw);
++    expect(
++      blocks.map((b) => b.label).toList(),
++      ['', '', '技能提示'],
++    );
++    expect(blocks[0].kind, HookContextKind.memory);
++    expect(blocks[0].text, 'recuerdo viejo');
++    expect(blocks[1].kind, HookContextKind.plugin);
++    expect(blocks[1].text, 'dato plugin');
++    expect(blocks[2].kind, HookContextKind.hook);
++  });
++}
+diff --git a/test/whats_new/whats_new_app_launch_test.dart b/test/whats_new/whats_new_app_launch_test.dart
+--- a/test/whats_new/whats_new_app_launch_test.dart
++++ b/test/whats_new/whats_new_app_launch_test.dart
+@@ -63,7 +63,7 @@
+       appName: 'Console',
+       packageName: 'dev.xpetalab.hermes',
+       version: '1.5.0',
+-      buildNumber: '14050',
++      buildNumber: '14059',
+       buildSignature: '',
+     );
+     final secure = <String, String>{'api_key_$_connId': 'key'};
+@@ -175,7 +175,7 @@
+     var app = await pumpApp(tester, prefs: prefs);
+     expect(await pumpFor(tester, _page), isTrue);
+     expect(home, findsOneWidget, reason: 'Home sigue debajo');
+-    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0');
++    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14059');
+     await tester.tap(find.byKey(const ValueKey('whats-new-done')));
+     for (var i = 0; i < 20; i++) {
+       await tester.pump(const Duration(milliseconds: 50));
+@@ -212,7 +212,7 @@
+     final app = await pumpApp(tester, prefs: prefs);
+     expect(await pumpFor(tester, _page), isFalse);
+     expect(find.byType(OnboardingScreen), findsOneWidget);
+-    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0');
++    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14059');
+     await tearDownApp(tester, app.chats);
+   });
+ 
+diff --git a/test/whats_new/whats_new_entries_test.dart b/test/whats_new/whats_new_entries_test.dart
+--- a/test/whats_new/whats_new_entries_test.dart
++++ b/test/whats_new/whats_new_entries_test.dart
+@@ -22,17 +22,20 @@
+ }
+ 
+ void main() {
+-  test('hay una entrada por versión, la más nueva primero', () {
++  test('hay una entrada por build, la más nueva primero', () {
+     expect(whatsNewReleases, isNotEmpty);
+-    final versions = whatsNewReleases.map((r) => r.version).toList();
+-    expect(versions.toSet(), hasLength(versions.length));
++    final ids = whatsNewReleases.map((r) => '${r.version}+${r.build}').toList();
++    expect(ids.toSet(), hasLength(ids.length));
+     expect(whatsNewReleases.first.version, '1.5.0');
++    expect(whatsNewReleases.first.build, 14059);
+     expect(whatsNewLatest, same(whatsNewReleases.first));
++    expect(whatsNewForBuild('1.5.0', 14059), same(whatsNewReleases.first));
++    expect(whatsNewForBuild('1.5.0', 14058), isNull);
+   });
+ 
+-  test('1.5.0: 6-10 destacados por temas, arreglos cortos', () {
+-    final release = whatsNewForVersion('1.5.0')!;
+-    expect(release.highlights.length, 4);
++  test('1.5.0 build 14059: nuestros destacados y arreglos', () {
++    final release = whatsNewForBuild('1.5.0', 14059)!;
++    expect(release.highlights.length, 3);
+     expect(release.fixes.length, inInclusiveRange(1, 5));
+     final texts = [
+       ...release.highlights.map((h) => h.text),
+@@ -111,6 +114,7 @@
+   test('un crédito sin su PR entregado no se ve', () {
+     const release = WhatsNewRelease(
+       version: '9.9.9',
++      build: 99999,
+       highlights: [],
+       fixes: [],
+       credits: [
+diff --git a/test/whats_new/whats_new_gate_test.dart b/test/whats_new/whats_new_gate_test.dart
+--- a/test/whats_new/whats_new_gate_test.dart
++++ b/test/whats_new/whats_new_gate_test.dart
+@@ -1,7 +1,7 @@
+ // «Novedades de esta versión»: cuándo sale la ventana tras actualizar.
+ //
+-// La marca es el versionName (sin build ni sufijo de QA): una build de QA
+-// con el mismo versionName no la vuelve a enseñar.
++// La marca es versionName+versionCode (`1.5.0+14059`): cada build publicado
++// con novedades sale una vez tras actualizar, aunque comparta versionName.
+ import 'package:flutter_test/flutter_test.dart';
+ import 'package:hermes_android/core/whats_new/whats_new_entries.dart';
+ import 'package:hermes_android/core/whats_new/whats_new_gate.dart';
+@@ -9,6 +9,7 @@
+ 
+ const _release = WhatsNewRelease(
+   version: '1.5.0',
++  build: 14051,
+   highlights: [
+     WhatsNewHighlight(
+       WhatsNewTopic.chat,
+@@ -20,86 +21,123 @@
+   credits: [],
+ );
+ 
+-Future<WhatsNewGate> _gate(Map<String, Object> prefs) async {
++const _nextRelease = WhatsNewRelease(
++  version: '1.5.0',
++  build: 14052,
++  highlights: [
++    WhatsNewHighlight(
++      WhatsNewTopic.settings,
++      title: WhatsNewText.appNetworkTitle,
++      text: WhatsNewText.appNetwork,
++    ),
++  ],
++  fixes: [WhatsNewText.fixTerminalCrash],
++  credits: [],
++);
++
++Future<WhatsNewGate> _gate(
++  Map<String, Object> prefs, {
++  List<WhatsNewRelease> releases = const [_release],
++}) async {
+   SharedPreferences.setMockInitialValues(prefs);
+   return WhatsNewGate(
+     await SharedPreferences.getInstance(),
+-    releases: const [_release],
++    releases: releases,
+   );
+ }
+ 
+ void main() {
+   setUp(WhatsNewGate.resetForTesting);
+ 
+-  test('al actualizar a una versión con novedades sale una vez y la marca '
+-      'queda en la versión actual', () async {
++  test('al actualizar a un build con novedades sale una vez y la marca queda '
++      'en versión+build', () async {
+     final gate = await _gate({kWhatsNewSeenVersionKey: '1.4.4'});
+-    expect(gate.due('1.5.0', upgraded: true), same(_release));
+-    await gate.markShown('1.5.0');
+-    expect(gate.due('1.5.0', upgraded: true), isNull);
++    expect(
++      gate.due('1.5.0', build: 14051, upgraded: true),
++      same(_release),
++    );
++    await gate.markShown('1.5.0', 14051);
++    expect(gate.due('1.5.0', build: 14051, upgraded: true), isNull);
+     final prefs = await SharedPreferences.getInstance();
+-    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0');
++    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14051');
+   });
+ 
+-  test('instalación nueva: no sale y se guarda la versión actual', () async {
++  test('instalación nueva: no sale y se guarda la marca del build', () async {
+     final gate = await _gate({});
+-    expect(gate.due('1.5.0', upgraded: false), isNull);
++    expect(gate.due('1.5.0', build: 14051, upgraded: false), isNull);
+     final prefs = await SharedPreferences.getInstance();
+-    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0');
++    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14051');
+     WhatsNewGate.resetForTesting();
+-    expect(gate.due('1.5.0', upgraded: true), isNull,
+-        reason: 'la siguiente apertura ya tiene marca de esta versión');
++    expect(gate.due('1.5.0', build: 14051, upgraded: true), isNull,
++        reason: 'la siguiente apertura ya tiene marca de este build');
+   });
+ 
+-  test('quien llega desde 1.4.x (sin marca, con la intro hecha) la ve: la '
+-      'marca nace en 1.5.0', () async {
++  test('quien llega de una versión anterior sin marca la ve: la marca nace '
++      'en versión+build', () async {
+     final gate = await _gate({});
+-    expect(gate.due('1.5.0', upgraded: true), same(_release));
++    expect(
++      gate.due('1.5.0', build: 14051, upgraded: true),
++      same(_release),
++    );
+     final prefs = await SharedPreferences.getInstance();
+     expect(prefs.getString(kWhatsNewSeenVersionKey), isNull,
+         reason: 'mirar no marca: marca quien la enseña');
+   });
+ 
+-  test('mismo versionName con otro build o sufijo de QA: no vuelve a salir',
++  test('mismo versionName, build nuevo con sus novedades: vuelve a salir',
+       () async {
+-    final gate = await _gate({kWhatsNewSeenVersionKey: '1.5.0'});
+-    expect(gate.due('1.5.0', upgraded: true), isNull);
+-    expect(gate.due('1.5.0+14051', upgraded: true), isNull);
+-    expect(gate.due('1.5.0-qa', upgraded: true), isNull);
++    final gate = await _gate(
++      {kWhatsNewSeenVersionKey: '1.5.0+14051'},
++      releases: const [_nextRelease, _release],
++    );
++    expect(
++      gate.due('1.5.0', build: 14052, upgraded: true),
++      same(_nextRelease),
++    );
+   });
+ 
+-  test('un build de QA de una versión nueva usa las novedades de su '
+-      'versionName', () async {
+-    final gate = await _gate({kWhatsNewSeenVersionKey: '1.4.4'});
+-    expect(gate.due('1.5.0-qa', upgraded: true), same(_release));
+-    await gate.markShown('1.5.0-qa');
+-    final prefs = await SharedPreferences.getInstance();
+-    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0');
++  test('mismo build no se repite; sufijo de QA con el mismo build tampoco',
++      () async {
++    final gate = await _gate({kWhatsNewSeenVersionKey: '1.5.0+14051'});
++    expect(gate.due('1.5.0', build: 14051, upgraded: true), isNull);
++    expect(gate.due('1.5.0-qa', build: 14051, upgraded: true), isNull);
++    expect(gate.due('1.5.0+14051', build: 14051, upgraded: true), isNull);
+   });
+ 
+-  test('una versión sin novedades escritas no enseña nada y queda marcada',
++  test('un build sin novedades escritas no enseña nada y queda marcado',
+       () async {
+-    final gate = await _gate({kWhatsNewSeenVersionKey: '1.5.0'});
+-    expect(gate.due('1.5.1', upgraded: true), isNull);
++    final gate = await _gate({kWhatsNewSeenVersionKey: '1.5.0+14051'});
++    expect(gate.due('1.5.0', build: 14052, upgraded: true), isNull);
+     final prefs = await SharedPreferences.getInstance();
+-    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.1');
++    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14052');
++  });
++
++  test('una versión nueva sin novedades escritas no enseña nada y queda '
++      'marcada', () async {
++    final gate = await _gate({kWhatsNewSeenVersionKey: '1.5.0+14051'});
++    expect(gate.due('1.5.1', build: 14053, upgraded: true), isNull);
++    final prefs = await SharedPreferences.getInstance();
++    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.1+14053');
+   });
+ 
+   test('arrancar dos veces seguidas: un solo disparo aunque la marca aún no '
+       'se haya escrito', () async {
+     final first = await _gate({kWhatsNewSeenVersionKey: '1.4.4'});
+-    expect(first.due('1.5.0', upgraded: true), same(_release));
++    expect(
++      first.due('1.5.0', build: 14051, upgraded: true),
++      same(_release),
++    );
+     // El primer arranque la reclama; el segundo (otro HermesApp en el mismo
+     // proceso) lee las mismas prefs antes de que la escritura termine.
+-    final pending = first.markShown('1.5.0');
++    final pending = first.markShown('1.5.0', 14051);
+     final second = WhatsNewGate(
+       await SharedPreferences.getInstance(),
+       releases: const [_release],
+     );
+-    expect(second.due('1.5.0', upgraded: true), isNull);
++    expect(second.due('1.5.0', build: 14051, upgraded: true), isNull);
+     await pending;
+     // Y un proceso nuevo (estado estático limpio) tampoco: ya hay marca.
+     WhatsNewGate.resetForTesting();
+-    expect(second.due('1.5.0', upgraded: true), isNull);
++    expect(second.due('1.5.0', build: 14051, upgraded: true), isNull);
+   });
+ }
+diff --git a/test/whats_new/whats_new_launcher_test.dart b/test/whats_new/whats_new_launcher_test.dart
+--- a/test/whats_new/whats_new_launcher_test.dart
++++ b/test/whats_new/whats_new_launcher_test.dart
+@@ -8,11 +8,13 @@
+ import 'package:shared_preferences/shared_preferences.dart';
+ 
+ class _Harness {
+-  _Harness(this.prefs, {String? Function()? version})
+-    : _version = version ?? (() => '1.5.0');
++  _Harness(this.prefs, {String? Function()? version, int? Function()? build})
++    : _version = version ?? (() => '1.5.0'),
++      _build = build ?? (() => 14059);
+ 
+   final SharedPreferences prefs;
+   final String? Function() _version;
++  final int? Function() _build;
+   final navigatorKey = GlobalKey<NavigatorState>();
+   final busy = ValueNotifier<bool>(false);
+   final shown = <WhatsNewRelease>[];
+@@ -26,6 +28,11 @@
+       final v = _version();
+       if (v == null) throw StateError('sin PackageInfo');
+       return v;
++    },
++    buildNumber: () async {
++      final b = _build();
++      if (b == null) throw StateError('sin build');
++      return b;
+     },
+     present: (context, release) async => shown.add(release),
+   );
+@@ -57,8 +64,8 @@
+     await tester.pumpWidget(h.app());
+     h.launcher.start();
+     await _frames(tester);
+-    expect(h.shown, [whatsNewForVersion('1.5.0')]);
+-    expect(h.prefs.getString(kWhatsNewSeenVersionKey), '1.5.0');
++    expect(h.shown, [whatsNewForBuild('1.5.0', 14059)]);
++    expect(h.prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14059');
+     h.launcher.start();
+     await _frames(tester);
+     expect(h.shown, hasLength(1));
+diff --git a/test/whats_new/whats_new_sheet_test.dart b/test/whats_new/whats_new_sheet_test.dart
+--- a/test/whats_new/whats_new_sheet_test.dart
++++ b/test/whats_new/whats_new_sheet_test.dart
+@@ -320,7 +320,7 @@
+     final prefs = await SharedPreferences.getInstance();
+     expect(prefs.getString(kWhatsNewSeenVersionKey), '1.4.4');
+     final gate = WhatsNewGate(prefs);
+-    expect(gate.due('1.5.0', upgraded: true), isNotNull,
++    expect(gate.due('1.5.0', build: 14059, upgraded: true), isNotNull,
+         reason: 'reabrir no cuenta como la vez tras actualizar');
+   });
+ }
