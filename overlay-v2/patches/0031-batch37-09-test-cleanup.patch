@@ -1,0 +1,58 @@
+diff --git a/test/widget_test.dart b/test/widget_test.dart
+--- a/test/widget_test.dart
++++ b/test/widget_test.dart
+@@ -67,11 +67,11 @@
+ 
+   @override
+   Future<List<Session>> getSessions({
+-    bool includeChildren = false,
+     String? profile,
+     int pageSize = 200,
+     bool Function(List<Session> sessions)? enough,
+     int? maxPages,
++    Duration? timeout,
+   }) async => [
+     Session(
+       id: 'mob-aux-voice-old-session',
+@@ -125,11 +125,11 @@
+ 
+   @override
+   Future<List<Session>> getSessions({
+-    bool includeChildren = false,
+     String? profile,
+     int pageSize = 200,
+     bool Function(List<Session> sessions)? enough,
+     int? maxPages,
++    Duration? timeout,
+   }) async => [
+     Session(
+       id: 'chat-loaded',
+@@ -170,7 +170,7 @@
+       // Sin instancias guardadas y sin red: aparece el onboarding vacío.
+       // One plain sentence and one button: no ports, no jargon.
+       expect(
+-        find.text('Conecta Console con tu Hermes para empezar.'),
++        find.text('Conecta Counter con tu Hermes para empezar.'),
+         findsOneWidget,
+       );
+       expect(find.text('Conectar'), findsOneWidget);
+@@ -190,7 +190,7 @@
+       // La pantalla principal tiene su AppBar y el título por defecto:
+       // «CONSOLE».
+       expect(find.byType(HermesAppBar), findsOneWidget);
+-      expect(find.text('CONSOLE'), findsOneWidget);
++      expect(find.text('COUNTER'), findsOneWidget);
+       expect(find.text('HERMES CONSOLE'), findsNothing);
+     });
+ 
+diff --git a/lib/main.dart b/lib/main.dart
+--- a/lib/main.dart
++++ b/lib/main.dart
+@@ -7,6 +7,7 @@
+ import 'package:flutter/material.dart';
+ import 'package:flutter/semantics.dart' show SemanticsBinding;
+ import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
++// ignore: implementation_imports
+ import 'package:image_picker_platform_interface/src/method_channel/method_channel_image_picker.dart';
+ import 'package:flutter/foundation.dart'
+     show defaultTargetPlatform, TargetPlatform;

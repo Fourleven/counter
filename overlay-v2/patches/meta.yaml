@@ -230,3 +230,13 @@
   upstream: 上游 whatsNew 无我们这批文案；发送被拒只有 snackbar，无持久状态行。
   drop_when: 上游提供发送失败状态条或自有 whatsNew 后回退。
   conflict_risk: chat_screen.dart、whats_new_entries.dart、whats_new_sheet.dart、lib/l10n/app_*.arb（9 个）、version 文件、widget_test / whats_new 测试
+
+- id: batch37-09-test-cleanup
+  file: 0031-batch37-09-test-cleanup.patch
+  why: >-
+    09 收尾（无版本号变化，不改包）：test/widget_test.dart 两个假 ApiClient 的 getSessions 签名跟上 ApiClient
+    （去掉 includeChildren，补 Duration? timeout）；lib/main.dart 的内部 MethodChannelImagePicker 导入加
+    // ignore: implementation_imports（analyze 只剩的 info）。widget_test 与 analyze 现在都干净。
+  upstream: 上游测试假客户端与 main.dart 导入的老问题。
+  drop_when: 上游补好签名/导出后可回退。
+  conflict_risk: test/widget_test.dart、lib/main.dart
