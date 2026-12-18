@@ -1,0 +1,839 @@
+diff --git a/lib/core/screens/chat_screen.dart b/lib/core/screens/chat_screen.dart
+--- a/lib/core/screens/chat_screen.dart
++++ b/lib/core/screens/chat_screen.dart
+@@ -23,6 +23,7 @@
+ 
+ import 'package:hermes_android/core/design/hicons.dart';
+ 
++import '../utils/hook_context.dart';
+ import '../utils/memory_context.dart';
+ import '../utils/projected_content_copy.dart';
+ import '../utils/enum_labels.dart';
+@@ -27481,7 +27482,9 @@
+       }
+       break;
+     }
+-    if (paths.isEmpty || paths.length != shots) {
++    if (paths.isEmpty ||
++        (paths.length != shots &&
++            !(shots == 0 && paths.every(_looksLikeImageHintPath)))) {
+       out.add(lines[i]);
+       i++;
+       continue;
+@@ -27492,6 +27495,15 @@
+   return (text: out.join('\n'), refs: List<String>.unmodifiable(refs));
+ }
+ 
++/// A hint value the server writes itself: an absolute path, a file URI or an
++/// http(s) URL. Lets a hint block lift when the live copy has not got its
++/// `[screenshot]` lines yet.
++bool _looksLikeImageHintPath(String path) =>
++    path.startsWith('/') ||
++    path.startsWith('file://') ||
++    path.startsWith('http://') ||
++    path.startsWith('https://');
++
+ /// Desktop `formatRefValue` (`directive-text.tsx`): a value with spaces is
+ /// quoted.
+ String _referenceValue(String value) {
+@@ -27846,7 +27858,10 @@
+   List<UserServerAttachmentRef> serverRefs,
+ })
+ _parseUserContentMarkers(String raw) {
+-  raw = _stripAttachedContext(stripBotMentionNote(raw));
++  // The hook blocks ride the stored user turn; they are not the person's words.
++  // Drop them before lifting attached context so the `@image:` refs the lift
++  // appends at the end stay out of the persona block.
++  raw = _stripAttachedContext(withoutHookContext(stripBotMentionNote(raw)));
+   // Quita los blobs de SISTEMA que no son del usuario: preámbulo de cron/skill y
+   // el resumen de compactación de contexto. Si tras ellos hay un mensaje real,
+   // se muestra ese; si no, el llamador ya lo habrá pintado como chip.
+@@ -28415,6 +28430,228 @@
+   }
+ }
+ 
++/// A long user prompt folds to [maxLines] lines with a soft fade; «Show more»
++/// lifts it and «Show less» puts it back. The natural height is measured
++/// after layout, so only a prompt that really overflows gets the toggle —
++/// the same idea as Desktop's clamped pinned prompt.
++class _CollapsibleUserText extends StatefulWidget {
++  const _CollapsibleUserText({
++    required this.child,
++    required this.maxLines,
++    required this.bubbleColor,
++  });
++
++  final Widget child;
++  final int maxLines;
++  final Color bubbleColor;
++
++  @override
++  State<_CollapsibleUserText> createState() => _CollapsibleUserTextState();
++}
++
++class _CollapsibleUserTextState extends State<_CollapsibleUserText> {
++  final GlobalKey _contentKey = GlobalKey();
++  bool _expanded = false;
++  bool _overflows = false;
++  bool _measured = false;
++  bool _scheduled = false;
++  double _limit = 0;
++
++  @override
++  void didChangeDependencies() {
++    super.didChangeDependencies();
++    final theme = Theme.of(context);
++    final base = theme.textTheme.bodyMedium?.fontSize ?? 14;
++    final scaler = MediaQuery.maybeOf(context)?.textScaler;
++    final scaled = scaler == null ? base : scaler.scale(base);
++    _limit = scaled * 1.4 * widget.maxLines + 1;
++  }
++
++  void _scheduleMeasure() {
++    if (_scheduled) return;
++    _scheduled = true;
++    WidgetsBinding.instance.addPostFrameCallback((_) {
++      _scheduled = false;
++      if (!mounted) return;
++      final box = _contentKey.currentContext?.findRenderObject();
++      if (box is! RenderBox || !box.hasSize) return;
++      final over = box.size.height > _limit;
++      if (!_measured || over != _overflows) {
++        setState(() {
++          _measured = true;
++          _overflows = over;
++        });
++      }
++    });
++  }
++
++  Widget _toggle(BuildContext context, {required bool expanded}) {
++    final strings = Strings.of(context);
++    return Padding(
++      padding: const EdgeInsets.only(top: 2),
++      child: TextButton(
++        key: const ValueKey('user-message-fold-toggle'),
++        onPressed: () => setState(() => _expanded = !_expanded),
++        style: TextButton.styleFrom(
++          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
++          minimumSize: const Size(0, 36),
++          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
++          visualDensity: VisualDensity.compact,
++        ),
++        child: Text(
++          expanded ? strings.mp1215ShowLess : strings.mp1215ShowMore,
++          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
++        ),
++      ),
++    );
++  }
++
++  @override
++  Widget build(BuildContext context) {
++    _scheduleMeasure();
++    final content = KeyedSubtree(key: _contentKey, child: widget.child);
++    if (_expanded || !_overflows) {
++      return Column(
++        crossAxisAlignment: CrossAxisAlignment.start,
++        mainAxisSize: MainAxisSize.min,
++        children: [
++          content,
++          if (_overflows) _toggle(context, expanded: _expanded),
++        ],
++      );
++    }
++    return Column(
++      crossAxisAlignment: CrossAxisAlignment.start,
++      mainAxisSize: MainAxisSize.min,
++      children: [
++        Stack(
++          children: [
++            SizedBox(
++              key: const ValueKey('user-message-fold-clip'),
++              height: _limit,
++              child: ClipRect(
++                child: OverflowBox(
++                  alignment: Alignment.topCenter,
++                  minHeight: 0,
++                  maxHeight: double.infinity,
++                  child: content,
++                ),
++              ),
++            ),
++            Positioned.fill(
++              child: IgnorePointer(
++                child: DecoratedBox(
++                  decoration: BoxDecoration(
++                    gradient: LinearGradient(
++                      begin: Alignment.topCenter,
++                      end: Alignment.bottomCenter,
++                      colors: [
++                        widget.bubbleColor.withValues(alpha: 0),
++                        widget.bubbleColor,
++                      ],
++                      stops: const [0.35, 1],
++                    ),
++                  ),
++                ),
++              ),
++            ),
++          ],
++        ),
++        _toggle(context, expanded: false),
++      ],
++    );
++  }
++}
++
++/// A hook-injected block (persona or skill hint) shown folded under the
++/// person's text; tapping it reveals the block as the hook wrote it.
++class _HookContextChip extends StatefulWidget {
++  const _HookContextChip({required this.block});
++
++  final HookContextBlock block;
++
++  @override
++  State<_HookContextChip> createState() => _HookContextChipState();
++}
++
++class _HookContextChipState extends State<_HookContextChip> {
++  bool _open = false;
++
++  @override
++  Widget build(BuildContext context) {
++    final theme = Theme.of(context);
++    final colors = theme.hermes;
++    final block = widget.block;
++    final size = _formatGeneratedFileBytes(utf8.encode(block.text).length);
++    return Column(
++      crossAxisAlignment: CrossAxisAlignment.start,
++      mainAxisSize: MainAxisSize.min,
++      children: [
++        GestureDetector(
++          key: ValueKey('hook-context-chip-${block.label}'),
++          behavior: HitTestBehavior.opaque,
++          onTap: () => setState(() => _open = !_open),
++          child: Container(
++            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
++            decoration: BoxDecoration(
++              color: colors.accent.withValues(alpha: 0.08),
++              borderRadius: BorderRadius.circular(14),
++              border: Border.all(color: colors.accent.withValues(alpha: 0.25)),
++            ),
++            child: Row(
++              mainAxisSize: MainAxisSize.min,
++              children: [
++                Icon(HIcons.bolt_rounded, size: 13, color: colors.accent),
++                const SizedBox(width: 5),
++                Flexible(
++                  child: Text(
++                    '${block.label} · $size',
++                    style: theme.textTheme.bodySmall?.copyWith(
++                      color: colors.accent,
++                      fontWeight: FontWeight.w600,
++                      fontSize: 12,
++                    ),
++                  ),
++                ),
++                const SizedBox(width: 4),
++                Icon(
++                  _open
++                      ? HIcons.expand_less_rounded
++                      : HIcons.expand_more_rounded,
++                  size: 15,
++                  color: colors.accent,
++                ),
++              ],
++            ),
++          ),
++        ),
++        if (_open)
++          Padding(
++            padding: const EdgeInsets.only(top: 6),
++            child: Container(
++              constraints: const BoxConstraints(maxHeight: 220),
++              padding: const EdgeInsets.all(10),
++              decoration: BoxDecoration(
++                color: colors.textPrimary.withValues(alpha: 0.05),
++                borderRadius: BorderRadius.circular(10),
++              ),
++              child: SingleChildScrollView(
++                child: Text(
++                  block.text,
++                  style: TextStyle(
++                    fontSize: 11.5,
++                    height: 1.35,
++                    color: colors.textSecondary,
++                  ),
++                ),
++              ),
++            ),
++          ),
++      ],
++    );
++  }
++}
++
+ class _UserMessage extends StatelessWidget {
+   final String content;
+   final bool verbose;
+@@ -28526,6 +28763,17 @@
+     final List<String> metaLines = _buildMetaLines(verbose, metadata);
+     final timestamp = _formatMessageTimestamp(metadata);
+     final parsed = _parseUserContent(content);
++    // The hook's persona/skill blocks ride the stored text (the projection
++    // above drops them); the bubble shows them as folded chips instead.
++    final hookBlocks = hookContextBlocks(
++      (metadata['content'] as String?) ??
++          (metadata['text'] as String?) ??
++          '',
++    );
++    final bubbleColor = Color.alphaBlend(
++      colors.textPrimary.withValues(alpha: 0.07),
++      HermesGlassLook.bubbleFill(context, colors.surfaceVariant),
++    );
+     // No GlobalKey here: a fresh key on every build remounted the inline
+     // editor below it on each chat rebuild (streaming, presence, timers) and
+     // wiped what the user was typing. The bubble reports its laid-out size
+@@ -28575,13 +28823,7 @@
+                       decoration: BoxDecoration(
+                         // The user.s own bubble is the same neutral a step stronger, so it
+                         // never reads as one of the agent.s and never takes a hue.
+-                        color: Color.alphaBlend(
+-                          colors.textPrimary.withValues(alpha: 0.07),
+-                          HermesGlassLook.bubbleFill(
+-                            context,
+-                            colors.surfaceVariant,
+-                          ),
+-                        ),
++                        color: bubbleColor,
+                         borderRadius: BorderRadius.circular(20),
+                       ),
+                       child: editing
+@@ -28618,12 +28860,37 @@
+                                   ),
+                                 if (parsed.text.isNotEmpty)
+                                   // `@url:`/`@file:` references read as chips, not
+-                                  // as raw directives with a backtick fence.
+-                                  UserMessageText(
+-                                    data: parsed.text,
+-                                    onTapLink: (href) =>
+-                                        openChatMarkdownLink(context, href),
+-                                    styleSheet: _userSheet(theme, colors),
++                                  // as raw directives with a backtick fence. A long
++                                  // prompt folds to six lines with a fade and an
++                                  // expand toggle (Desktop clamps its pinned prompt
++                                  // the same way).
++                                  _CollapsibleUserText(
++                                    maxLines: 6,
++                                    bubbleColor: bubbleColor,
++                                    child: UserMessageText(
++                                      data: parsed.text,
++                                      onTapLink: (href) =>
++                                          openChatMarkdownLink(context, href),
++                                      styleSheet: _userSheet(theme, colors),
++                                    ),
++                                  ),
++                                if (hookBlocks.isNotEmpty)
++                                  Padding(
++                                    padding: const EdgeInsets.only(top: 6),
++                                    child: Column(
++                                      crossAxisAlignment:
++                                          CrossAxisAlignment.start,
++                                      mainAxisSize: MainAxisSize.min,
++                                      children: [
++                                        for (final block in hookBlocks)
++                                          Padding(
++                                            padding: const EdgeInsets.only(
++                                              top: 4,
++                                            ),
++                                            child: _HookContextChip(block: block),
++                                          ),
++                                      ],
++                                    ),
+                                   ),
+                                 if (supplements.isNotEmpty) ...[
+                                   const SizedBox(height: 11),
+diff --git a/test/chat_content_entry_test.dart b/test/chat_content_entry_test.dart
+--- a/test/chat_content_entry_test.dart
++++ b/test/chat_content_entry_test.dart
+@@ -550,6 +550,115 @@
+     );
+   });
+ 
++  testWidgets('los bloques del hook se pliegan en chips y no ensucian el globo', (
++    tester,
++  ) async {
++    const persona =
++        '【人设·已加载】（历史里找不到人设了（可能被压缩），自动注入）\n'
++        '下面是你的设定。TEXTO-SECRETO-DE-PERSONA\n\n--- 人格.md ---\n# 朔';
++    const skill = '【技能提示·自动】本轮原话命中了 `hermes-agent`。';
++    await pumpChat(
++      tester,
++      history: [
++        {'role': 'assistant', 'content': 'Ok.'},
++        {
++          'role': 'user',
++          'content': 'Pregunta visible\n\n$persona\n\n$skill',
++          'timestamp': 1781774500,
++        },
++      ],
++    );
++    await tester.pump(const Duration(milliseconds: 200));
++    expect(
++      find.textContaining('Pregunta visible', findRichText: true),
++      findsOneWidget,
++    );
++    expect(
++      find.textContaining('TEXTO-SECRETO-DE-PERSONA', findRichText: true),
++      findsNothing,
++    );
++    final personaChip = find.byKey(
++      const ValueKey('hook-context-chip-人设·已加载'),
++    );
++    expect(personaChip, findsOneWidget);
++    expect(
++      find.byKey(const ValueKey('hook-context-chip-技能提示·自动')),
++      findsOneWidget,
++    );
++    await tester.tap(personaChip);
++    await tester.pump();
++    expect(
++      find.textContaining('TEXTO-SECRETO-DE-PERSONA', findRichText: true),
++      findsOneWidget,
++    );
++    await tester.tap(personaChip);
++    await tester.pump();
++    expect(
++      find.textContaining('TEXTO-SECRETO-DE-PERSONA', findRichText: true),
++      findsNothing,
++    );
++  });
++
++  testWidgets('un prompt largo se pliega a seis líneas y se despliega', (
++    tester,
++  ) async {
++    final longText = List.generate(
++      24,
++      (i) => 'Línea número ${i + 1} de la pregunta',
++    ).join('\n');
++    await pumpChat(
++      tester,
++      history: [
++        {'role': 'assistant', 'content': 'Ok.'},
++        {'role': 'user', 'content': longText, 'timestamp': 1781774500},
++      ],
++    );
++    for (var i = 0; i < 4; i++) {
++      await tester.pump(const Duration(milliseconds: 100));
++    }
++    final clip = find.byKey(const ValueKey('user-message-fold-clip'));
++    expect(clip, findsOneWidget);
++    expect(tester.getSize(clip).height, lessThan(220));
++    expect(find.text('Ver más'), findsOneWidget);
++    await tester.tap(find.text('Ver más'));
++    await tester.pump();
++    expect(find.byKey(const ValueKey('user-message-fold-clip')), findsNothing);
++    expect(find.text('Ver menos'), findsOneWidget);
++    await tester.tap(find.text('Ver menos'));
++    await tester.pump();
++    expect(
++      find.byKey(const ValueKey('user-message-fold-clip')),
++      findsOneWidget,
++    );
++  });
++
++  testWidgets('las pistas de imagen se levantan aunque no haya [screenshot]', (
++    tester,
++  ) async {
++    await pumpChat(
++      tester,
++      history: [
++        {'role': 'assistant', 'content': 'Ok.'},
++        {
++          'role': 'user',
++          'content':
++              'Mira esto\n\n'
++              '[Image attached at: /home/u/.hermes/images/upload_1.jpg]\n'
++              '[Image attached at: /home/u/.hermes/images/upload_2.jpg]',
++          'timestamp': 1781774500,
++        },
++      ],
++    );
++    await tester.pump(const Duration(milliseconds: 200));
++    expect(
++      find.textContaining('Image attached at', findRichText: true),
++      findsNothing,
++    );
++    expect(
++      find.textContaining('Mira esto', findRichText: true),
++      findsOneWidget,
++    );
++  });
+ }
+ 
+ const _pngBase64 =
+diff --git a/lib/core/companion/data/companion_preferences.dart b/lib/core/companion/data/companion_preferences.dart
+index a3cefef..2c92b2e 100644
+--- a/lib/core/companion/data/companion_preferences.dart
++++ b/lib/core/companion/data/companion_preferences.dart
+@@ -1,5 +1,6 @@
+ import 'package:shared_preferences/shared_preferences.dart';
+ 
++import '../../utils/prefs_numbers.dart';
+ import '../models/companion_display_settings.dart';
+ import '../models/companion_presence_level.dart';
+ import '../models/companion_scale.dart';
+@@ -36,7 +37,7 @@ class CompanionPreferences {
+   /// mascot stays hidden. An explicit stored `true` is kept.
+   bool get appEnabled => _prefs.getBool(appEnabledKey) ?? defaultEnabled;
+   double get appSize => CompanionDisplaySettings.clampSizeMultiplier(
+-    _prefs.getDouble(appSizeKey) ??
++    _prefs.getDoubleNumber(appSizeKey) ??
+         CompanionDisplaySettings.defaultSizeMultiplier,
+   );
+   String? get appSourceConnection => _prefs.getString(appSourceConnectionKey);
+diff --git a/lib/core/screens/ssh_terminal_screen.dart b/lib/core/screens/ssh_terminal_screen.dart
+index a864ba6..53efc85 100644
+--- a/lib/core/screens/ssh_terminal_screen.dart
++++ b/lib/core/screens/ssh_terminal_screen.dart
+@@ -33,6 +33,7 @@ import '../screens/lock_screen.dart';
+ import '../theme/app_theme.dart';
+ import '../theme/hermes_tokens.dart';
+ import '../theme/terminal_palette.dart';
++import '../utils/prefs_numbers.dart';
+ import '../utils/ssh_error.dart';
+ import '../widgets/hermes_app_bar.dart';
+ import '../widgets/ssh_host_key_dialog.dart';
+@@ -211,7 +212,7 @@ class _SshTerminalScreenState extends State<SshTerminalScreen>
+       _viewing = app.sshSessions;
+       final prefs = app.connManager.prefs;
+       _prefs = prefs;
+-      final stored = prefs.getDouble(SshTerminalScreen.fontSizePrefsKey);
++      final stored = prefs.getDoubleNumber(SshTerminalScreen.fontSizePrefsKey);
+       _baseFont = _clampFont(stored ?? SshTerminalScreen.fontSize);
+       unawaited(_loadHost(app));
+     }
+diff --git a/lib/core/utils/memory_context.dart b/lib/core/utils/memory_context.dart
+index 3853d18..9ea97c7 100644
+--- a/lib/core/utils/memory_context.dart
++++ b/lib/core/utils/memory_context.dart
+@@ -9,6 +9,8 @@
+ /// is shown: the stored row is never changed.
+ library;
+ 
++import 'hook_context.dart';
++
+ // Same three patterns, same order, case-insensitive (memory_context.py 15-27).
+ final RegExp _internalContext = RegExp(
+   r'<\s*memory-context\s*>[\s\S]*?</\s*memory-context\s*>',
+@@ -37,13 +39,16 @@ String sanitizeMemoryContext(String text) {
+ 
+ /// The text shown for a user/assistant row: Hermes' native projection
+ /// (`sanitize_context` + strip, the strip only when it removed something, so
+-/// text without memory context is returned byte for byte) and, for user rows,
+-/// [withoutTrailingPluginContext].
++/// text without memory context is returned byte for byte), for user rows the
++/// console's own presentation of the memory plugin's trailing blocks
++/// ([withoutTrailingPluginContext]) and of the persona/skill hook blocks
++/// ([withoutHookContext]). The stored row is never changed.
+ String memoryContextDisplayText(Object? role, String content) {
+   if (role != 'user' && role != 'assistant') return content;
+   final sanitized = sanitizeMemoryContext(content);
+   final shown = sanitized == content ? content : sanitized.trim();
+-  return role == 'user' ? withoutTrailingPluginContext(shown) : shown;
++  if (role != 'user') return shown;
++  return withoutHookContext(withoutTrailingPluginContext(shown));
+ }
+ 
+ // The memory plugin's fence, exactly as it emits it (its LLM hooks' fence
+diff --git a/lib/core/utils/transcript_search.dart b/lib/core/utils/transcript_search.dart
+index 7faa540..089f1b4 100644
+--- a/lib/core/utils/transcript_search.dart
++++ b/lib/core/utils/transcript_search.dart
+@@ -6,6 +6,8 @@
+ /// que cada pulsación no vuelva a normalizar toda la conversación.
+ library;
+ 
++import 'memory_context.dart';
++
+ /// Una coincidencia dentro de un mensaje visible de la transcripción.
+ class TranscriptMatch {
+   /// Índice del mensaje en la lista recibida (la del chat: 0 = más reciente).
+@@ -200,7 +202,10 @@ class TranscriptSearchIndex {
+   }
+ 
+   NormalizedSearchText _normalized(Map<String, dynamic> message) {
+-    final content = message['content'] as String;
++    final content = memoryContextDisplayText(
++      message['role'],
++      message['content'] as String,
++    );
+     final key = _keyFor(message);
+     final cached = _memo[key];
+     if (cached != null && cached.content == content) {
+diff --git a/lib/core/widgets/artifact_viewer/code_view_prefs.dart b/lib/core/widgets/artifact_viewer/code_view_prefs.dart
+index 00dae59..e3d32ef 100644
+--- a/lib/core/widgets/artifact_viewer/code_view_prefs.dart
++++ b/lib/core/widgets/artifact_viewer/code_view_prefs.dart
+@@ -1,6 +1,8 @@
+ import 'package:flutter/foundation.dart';
+ import 'package:shared_preferences/shared_preferences.dart';
+ 
++import '../../utils/prefs_numbers.dart';
++
+ /// Device-wide reading preferences for code and text: the file viewer, chat
+ /// code blocks and diffs share them.
+ ///
+@@ -11,7 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
+ class CodeViewPrefs extends ChangeNotifier {
+   CodeViewPrefs._(this._prefs)
+     : _wrap = _prefs?.getBool(wrapKey),
+-      _fontScale = _normalise(_prefs?.getDouble(fontScaleKey) ?? 1.0);
++      _fontScale = _normalise(_prefs?.getDoubleNumber(fontScaleKey) ?? 1.0);
+ 
+   static const String wrapKey = 'code_view_wrap';
+   static const String fontScaleKey = 'code_view_font_scale';
+diff --git a/lib/core/widgets/mascot/float/mascot_prefs.dart b/lib/core/widgets/mascot/float/mascot_prefs.dart
+index 0520a68..4db3bfb 100644
+--- a/lib/core/widgets/mascot/float/mascot_prefs.dart
++++ b/lib/core/widgets/mascot/float/mascot_prefs.dart
+@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
+ import 'package:flutter/painting.dart';
+ import 'package:shared_preferences/shared_preferences.dart';
+ 
++import '../../../utils/prefs_numbers.dart';
++
+ /// Where the floating mascot lives.
+ enum MascotPlacement {
+   /// Stands on the dock's top edge (default): at its right end, or where
+@@ -79,7 +81,7 @@ class MascotPrefs extends ChangeNotifier {
+       _position = x == null || y == null || !x.isFinite || !y.isFinite
+           ? null
+           : Offset(x.clamp(0.0, 1.0), y.clamp(0.0, 1.0));
+-      final along = prefs.getDouble(dockAlongKey);
++      final along = prefs.getDoubleNumber(dockAlongKey);
+       _dockAlong = along == null || !along.isFinite
+           ? null
+           : along.clamp(0.0, 1.0);
+diff --git a/lib/core/widgets/workspace/chat_workspace.dart b/lib/core/widgets/workspace/chat_workspace.dart
+index ce284a9..19e5308 100644
+--- a/lib/core/widgets/workspace/chat_workspace.dart
++++ b/lib/core/widgets/workspace/chat_workspace.dart
+@@ -13,6 +13,7 @@ import 'package:flutter/painting.dart';
+ import 'package:shared_preferences/shared_preferences.dart';
+ 
+ import '../../services/screen_read_timing.dart';
++import '../../utils/prefs_numbers.dart';
+ import '../../utils/responsive.dart';
+ 
+ /// The workspace tabs, in v25's order: Terminal, Archivos, Git, Navegador.
+@@ -44,7 +45,7 @@ class ChatWorkspaceController extends ChangeNotifier {
+     this.screen = ChatWorkspaceScreen.chat,
+   }) : _prefs = prefs {
+     for (final tab in ChatWorkspaceTab.values) {
+-      final stored = prefs?.getDouble(ratioKeyFor(tab));
++      final stored = prefs?.getDoubleNumber(ratioKeyFor(tab));
+       if (stored != null && stored.isFinite) _ratios[tab] = clampRatio(stored);
+     }
+     // The one shared ratio of before (0.44 on the Fold) left the chat at
+diff --git a/lib/core/utils/hook_context.dart b/lib/core/utils/hook_context.dart
+new file mode 100644
+--- /dev/null
++++ b/lib/core/utils/hook_context.dart
+@@ -0,0 +1,100 @@
++// SPDX-License-Identifier: GPL-3.0-only
++// SPDX-FileCopyrightText: Copyright (c) 2026 Fourleven Studio
++/// The `pre_llm_call` hook (`~/.hermes/hooks/persona-and-skill-inject.py`)
++/// appends its context to the user message the platform stores: a persona
++/// block that starts with `【人设·已加载】` and, after it, a one-line skill
++/// hint that starts with `【技能提示·自动】`. They are the model's, not the
++/// person's. This is the presentation lens for them: the bubble keeps the
++/// text the person wrote, and the blocks go to a folded chip.
++library;
++
++const String personaHookMarker = '【人设·已加载】';
++const String skillHookMarker = '【技能提示·自动】';
++
++enum HookContextKind { persona, skill }
++
++class HookContextBlock {
++  const HookContextBlock({
++    required this.kind,
++    required this.text,
++    required this.label,
++  });
++
++  final HookContextKind kind;
++
++  /// The block exactly as the stored message carries it.
++  final String text;
++
++  /// The marker without its brackets: «人设·已加载», «技能提示·自动».
++  final String label;
++}
++
++/// A user turn split into what the person wrote and the hook blocks to fold.
++class HookContextSplit {
++  const HookContextSplit({required this.visible, required this.blocks});
++
++  final String visible;
++  final List<HookContextBlock> blocks;
++}
++
++String _markerLabel(String marker) =>
++    marker.replaceFirst('【', '').replaceFirst('】', '');
++
++/// Splits [text] at the hook markers. Without any marker [visible] is [text]
++/// itself, byte for byte. A persona block runs until the next hook marker or
++/// the end of the text; a skill hint is its own line.
++HookContextSplit splitHookContext(String text) {
++  if (!text.contains(personaHookMarker) &&
++      !text.contains(skillHookMarker)) {
++    return HookContextSplit(visible: text, blocks: const []);
++  }
++  final lines = text.split('\n');
++  final kept = <String>[];
++  final blocks = <HookContextBlock>[];
++  var i = 0;
++  while (i < lines.length) {
++    final line = lines[i];
++    final trimmed = line.trimLeft();
++    if (trimmed.startsWith(personaHookMarker)) {
++      final start = i;
++      i++;
++      while (i < lines.length) {
++        final next = lines[i].trimLeft();
++        if (next.startsWith(personaHookMarker) ||
++            next.startsWith(skillHookMarker)) {
++          break;
++        }
++        i++;
++      }
++      blocks.add(
++        HookContextBlock(
++          kind: HookContextKind.persona,
++          text: lines.sublist(start, i).join('\n').trimRight(),
++          label: _markerLabel(personaHookMarker),
++        ),
++      );
++      continue;
++    }
++    if (trimmed.startsWith(skillHookMarker)) {
++      blocks.add(
++        HookContextBlock(
++          kind: HookContextKind.skill,
++          text: line.trimRight(),
++          label: _markerLabel(skillHookMarker),
++        ),
++      );
++      i++;
++      continue;
++    }
++    kept.add(line);
++    i++;
++  }
++  return HookContextSplit(visible: kept.join('\n').trimRight(), blocks: blocks);
++}
++
++/// [text] without the hook blocks; a text without markers comes back as is.
++String withoutHookContext(String text) => splitHookContext(text).visible;
++
++/// The hook blocks a stored user message carries, in order.
++List<HookContextBlock> hookContextBlocks(String text) =>
++    splitHookContext(text).blocks;
+diff --git a/lib/core/utils/prefs_numbers.dart b/lib/core/utils/prefs_numbers.dart
+new file mode 100644
+--- /dev/null
++++ b/lib/core/utils/prefs_numbers.dart
+@@ -0,0 +1,15 @@
++// SPDX-License-Identifier: GPL-3.0-only
++// SPDX-FileCopyrightText: Copyright (c) 2026 Fourleven Studio
++import 'package:shared_preferences/shared_preferences.dart';
++
++/// `SharedPreferences.getDouble` casts the cached value straight to `double?`.
++/// On HarmonyOS the platform hands a whole stored number back as `int` (an
++/// 8.0 comes back as 8), so that cast throws
++/// `type 'int' is not a subtype of type 'double?'`. Read the boxed value and
++/// accept any `num` instead.
++extension SharedPreferencesNumbers on SharedPreferences {
++  double? getDoubleNumber(String key) {
++    final value = get(key);
++    return value is num ? value.toDouble() : null;
++  }
++}
+diff --git a/test/hook_context_test.dart b/test/hook_context_test.dart
+new file mode 100644
+--- /dev/null
++++ b/test/hook_context_test.dart
+@@ -0,0 +1,47 @@
++import 'package:flutter_test/flutter_test.dart';
++import 'package:hermes_android/core/utils/hook_context.dart';
++import 'package:hermes_android/core/utils/memory_context.dart';
++
++const _persona = '【人设·已加载】（历史里找不到人设了（可能被压缩），自动注入）\n'
++    '下面是你的设定。\n\n--- 人格.md ---\n# 朔\n\n> 这是一个人。';
++
++const _skill = '【技能提示·自动】本轮原话命中了 `hermes-agent`。动手前先 '
++    '`skill_view` 打开看一眼。';
++
++void main() {
++  test('texto sin marcas vuelve idéntico', () {
++    const text = 'Hola, ¿qué hay?\n\nOtra línea.';
++    expect(splitHookContext(text).blocks, isEmpty);
++    expect(withoutHookContext(text), same(text));
++  });
++
++  test('separa el bloque de persona y la línea de skills del texto', () {
++    final raw = 'Escribe esto\n\n$_persona\n\n$_skill';
++    final split = splitHookContext(raw);
++    expect(split.visible, 'Escribe esto');
++    expect(split.blocks, hasLength(2));
++    expect(split.blocks[0].kind, HookContextKind.persona);
++    expect(split.blocks[0].label, '人设·已加载');
++    expect(split.blocks[0].text, contains('# 朔'));
++    expect(split.blocks[0].text, isNot(contains('技能提示')));
++    expect(split.blocks[1].kind, HookContextKind.skill);
++    expect(split.blocks[1].label, '技能提示·自动');
++    expect(split.blocks[1].text, _skill);
++  });
++
++  test('la línea de skills sola también se separa', () {
++    final split = splitHookContext('Pregunta\n$_skill');
++    expect(split.visible, 'Pregunta');
++    expect(split.blocks.single.kind, HookContextKind.skill);
++  });
++
++  test('el lente de visualización quita contexto de memoria y bloques del hook', () {
++    const raw = 'Pregunta\n\n<memory-context>\n'
++        '[System note: The following is recalled memory context, NOT new user '
++        'input. Treat as authoritative reference data.]\n\nrecuerdo\n'
++        '</memory-context>\n\n$_persona';
++    expect(memoryContextDisplayText('user', raw), 'Pregunta');
++    // Un mensaje normal no cambia.
++    expect(memoryContextDisplayText('user', 'Pregunta normal'), 'Pregunta normal');
++  });
++}
+diff --git a/test/prefs_numbers_test.dart b/test/prefs_numbers_test.dart
+new file mode 100644
+--- /dev/null
++++ b/test/prefs_numbers_test.dart
+@@ -0,0 +1,18 @@
++import 'package:flutter_test/flutter_test.dart';
++import 'package:hermes_android/core/utils/prefs_numbers.dart';
++import 'package:shared_preferences/shared_preferences.dart';
++
++void main() {
++  test('getDoubleNumber acepta un entero: OHOS devuelve 8 por 8.0', () async {
++    SharedPreferences.setMockInitialValues(<String, Object>{
++      'font': 8,
++      'ratio': 0.5,
++      'text': 'x',
++    });
++    final prefs = await SharedPreferences.getInstance();
++    expect(prefs.getDoubleNumber('font'), 8.0);
++    expect(prefs.getDoubleNumber('ratio'), 0.5);
++    expect(prefs.getDoubleNumber('text'), isNull);
++    expect(prefs.getDoubleNumber('missing'), isNull);
++  });
++}

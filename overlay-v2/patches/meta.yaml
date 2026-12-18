@@ -103,3 +103,24 @@
   upstream: 上游 `_agentNoticeHandles` 挂在 ChatScreen State、clear 忽略 scope、assistant_error 无移除入口、compactionAuthFailure 只靠手动关。
   drop_when: 上游补齐 scope/句柄生命周期与错误卡移除时替换。
   conflict_risk: active_chat_service.dart、chat_screen.dart、新增 agent_notice_center.dart
+
+- id: batch24-mtime-evict-crash-surface
+  file: 0021-batch24-mtime-evict-crash-surface.patch
+  why: >-
+    修「多图只有最后一张有预览」：OHOS 的 mtime 读成千倍偏差（新文件像 1970、setLastModified 像 58933 年），
+    sent_attachments 的 30 天清理把刚存的图当过期删了 → mtime 不可信时不按年龄删；同时给 release 加错误面
+    （ErrorWidget 直接显示异常文字 + 追加 `<support>/flutter_errors.log`，装完可读）。
+  upstream: 上游 `_evictSentAttachments` 直接信 stat.modified；release 下 Flutter 只给灰块，异常无文字。
+  drop_when: 上游修掉 OHOS mtime 或清理按创建序/显式清单时，只保留错误面（或上游有同类）。
+  conflict_risk: attachment_uploader.dart、新增 core/services/crash_surface.dart、main.dart 两行
+
+- id: batch25-hook-fold-prefs-number
+  file: 0022-batch25-hook-fold-prefs-number.patch
+  why: >-
+    聊天气泡把 pre_llm_call 钩子注入的人设/技能提示块和用户正文一起显示、长到 9 KB：展示投影摘出
+    `【人设·已加载】`/`【技能提示·自动】` 收成可展开 chip，长用户消息 6 行折叠+展开，`[Image attached at:]`
+    在没有 `[screenshot]` 行时也认，复制/编辑/查找同走展示文本；修 `getDouble` 在 OHOS 把 8.0 读成 int 8 崩
+    （SSH 终端白屏）→ 新增 `getDoubleNumber` 并替换 5 处 getDouble。
+  upstream: 上游只认 `<memory-context>` 与 `<omh-context>`，不认我们的钩子块；也没有长气泡折叠；getDouble 直强转。
+  drop_when: 上游有 hook 上下文折叠/长消息折叠，或修掉 OHOS int→double 读值时替换。
+  conflict_risk: chat_screen.dart、memory_context.dart、transcript_search.dart、ssh_terminal_screen.dart、workspace/companion/code_view prefs、新增 2 个 util + 2 个测试

@@ -1,0 +1,247 @@
+diff --git a/lib/core/services/attachment_uploader.dart b/lib/core/services/attachment_uploader.dart
+index 66cdfa4..1499dae 100644
+--- a/lib/core/services/attachment_uploader.dart
++++ b/lib/core/services/attachment_uploader.dart
+@@ -194,6 +194,16 @@ class AttachmentUploader {
+   static const Duration maxSentAttachmentCacheAge = Duration(days: 30);
+   static const String sentAttachmentDirectoryName = 'sent_attachments';
+ 
++  /// Un mtime fuera de [2000, ahora+1d] no es prueba de antigüedad: algunos
++  /// Flutter OHOS lo devuelven desplazado (un fichero recién creado lee 1970
++  /// y `setLastModified` deja un año 58933). La caducidad solo borra con un
++  /// mtime creíble; el tope de bytes sigue protegiendo el disco.
++  static DateTime? _believableModified(DateTime modified, DateTime now) {
++    if (modified.isBefore(DateTime(2000))) return null;
++    if (modified.isAfter(now.add(const Duration(days: 1)))) return null;
++    return modified;
++  }
++
+   /// Tipos permitidos (allowlist). Vacío de mime => se evalúa por extensión en
+   /// [AttachmentDraft]; aquí solo cortamos ejecutables obvios.
+   static const Set<String> _blockedExtensions = {
+@@ -706,21 +716,26 @@ class AttachmentUploader {
+       if (entity is! File) continue;
+       try {
+         final stat = await entity.stat();
++        final modified = _believableModified(stat.modified, now);
+         if (entity.path.contains('.part.')) {
+-          if (now.difference(stat.modified) > const Duration(hours: 1)) {
++          if (modified != null &&
++              now.difference(modified) > const Duration(hours: 1)) {
+             await entity.delete();
+           }
+           continue;
+         }
+         if (entity.path != keep &&
+-            now.difference(stat.modified) > maxSentAttachmentCacheAge) {
++            modified != null &&
++            now.difference(modified) > maxSentAttachmentCacheAge) {
+           await entity.delete();
+         } else {
+           files.add((entity, stat));
+         }
+       } catch (_) {}
+     }
+-    files.sort((a, b) => b.$2.modified.compareTo(a.$2.modified));
++    DateTime sortKey(FileStat stat) =>
++        _believableModified(stat.modified, now) ?? now;
++    files.sort((a, b) => sortKey(b.$2).compareTo(sortKey(a.$2)));
+     var total = 0;
+     for (final entry in files) {
+       total += entry.$2.size;
+@@ -743,21 +758,26 @@ class AttachmentUploader {
+       if (entity is! File) continue;
+       try {
+         final stat = await entity.stat();
++        final modified = _believableModified(stat.modified, now);
+         if (entity.path.contains('.part.')) {
+-          if (now.difference(stat.modified) > const Duration(hours: 1)) {
++          if (modified != null &&
++              now.difference(modified) > const Duration(hours: 1)) {
+             await entity.delete();
+           }
+           continue;
+         }
+         if (entity.path != keep &&
+-            now.difference(stat.modified) > maxSentImageCacheAge) {
++            modified != null &&
++            now.difference(modified) > maxSentImageCacheAge) {
+           await entity.delete();
+         } else {
+           files.add((entity, stat));
+         }
+       } catch (_) {}
+     }
+-    files.sort((a, b) => b.$2.modified.compareTo(a.$2.modified));
++    DateTime sortKey(FileStat stat) =>
++        _believableModified(stat.modified, now) ?? now;
++    files.sort((a, b) => sortKey(b.$2).compareTo(sortKey(a.$2)));
+     var total = 0;
+     for (final entry in files) {
+       total += entry.$2.size;
+diff --git a/test/attachment_uploader_test.dart b/test/attachment_uploader_test.dart
+index ccff84a..919e210 100644
+--- a/test/attachment_uploader_test.dart
++++ b/test/attachment_uploader_test.dart
+@@ -633,6 +633,59 @@ void main() {
+     },
+   );
+ 
++  test(
++    'un mtime imposible (OHOS lo devuelve en 1970) no caduca una copia recién guardada',
++    () async {
++      final first = File('${temp.path}/primero.pdf')
++        ..writeAsBytesSync([...'%PDF-1.4\nprimero'.codeUnits]);
++      final second = File('${temp.path}/segundo.pdf')
++        ..writeAsBytesSync([...'%PDF-1.4\nsegundo'.codeUnits]);
++      AttachmentDraft draft(File file) => AttachmentDraft(
++        localId: file.uri.pathSegments.last,
++        type: AttachmentType.document,
++        name: file.uri.pathSegments.last,
++        mimeType: 'application/pdf',
++        sizeBytes: file.lengthSync(),
++        localPath: file.path,
++      );
++
++      final firstRef = (await AttachmentUploader.persistForHistory(
++        draft(first),
++        index: 0,
++        baseDir: temp,
++      ))!;
++      final storedFirst = File(
++        '${temp.path}/${AttachmentUploader.sentAttachmentDirectoryName}/'
++        '${firstRef.storageKey}',
++      );
++      expect(await storedFirst.exists(), isTrue);
++      // Lo que un Flutter OHOS devuelve para un fichero recién escrito.
++      await storedFirst.setLastModified(DateTime.utc(1970, 1, 21, 12));
++
++      final secondRef = (await AttachmentUploader.persistForHistory(
++        draft(second),
++        index: 1,
++        baseDir: temp,
++      ))!;
++
++      expect(await storedFirst.exists(), isTrue);
++      expect(
++        await AttachmentUploader.resolveHistoryReference(
++          firstRef,
++          baseDir: temp,
++        ),
++        isNotNull,
++      );
++      expect(
++        await AttachmentUploader.resolveHistoryReference(
++          secondRef,
++          baseDir: temp,
++        ),
++        isNotNull,
++      );
++    },
++  );
++
+   test(
+     'resolver histórico rechaza traversal, symlink y bytes manipulados',
+     () async {
+
+// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-FileCopyrightText: Copyright (c) 2026 Fourleven Studio
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/widgets.dart';
+import 'package:path_provider/path_provider.dart';
+
+/// En release el texto de la excepción se pierde: el [ErrorWidget] por
+/// defecto es un recuadro gris liso y la línea de consola no va a ningún
+/// sitio. Esto deja los dos sitios donde un error de build se puede leer:
+/// en pantalla (sale en una captura) y al final de
+/// `<app support>/flutter_errors.log` (se trae con hdc).
+void installCrashSurface() {
+  ErrorWidget.builder = (details) => _CrashMessage(details: details);
+  final previous = FlutterError.onError;
+  FlutterError.onError = (details) {
+    (previous ?? FlutterError.presentError)(details);
+    unawaited(_appendCrashLog(details));
+  };
+}
+
+Future<void> _appendCrashLog(FlutterErrorDetails details) async {
+  try {
+    final dir = await getApplicationSupportDirectory();
+    final file = File('${dir.path}/flutter_errors.log');
+    final buffer = StringBuffer()
+      ..writeln('==== ${DateTime.now().toIso8601String()} ====')
+      ..writeln(details.exceptionAsString())
+      ..writeln(
+        'library: ${details.library ?? '-'}  '
+        'context: ${details.context ?? '-'}',
+      )
+      ..writeln(details.stack ?? '(no stack)');
+    if (await file.exists() && await file.length() > 200 * 1024) {
+      await file.writeAsString('', flush: true);
+    }
+    await file.writeAsString(
+      buffer.toString(),
+      mode: FileMode.append,
+      flush: true,
+    );
+  } catch (_) {
+    // Reporting a crash must never become a crash.
+  }
+}
+
+class _CrashMessage extends StatelessWidget {
+  const _CrashMessage({required this.details});
+
+  final FlutterErrorDetails details;
+
+  @override
+  Widget build(BuildContext context) {
+    final stack = details.stack?.toString() ?? '';
+    final frames = stack.split('\n').take(14).join('\n');
+    final text =
+        '${details.exceptionAsString()}\n'
+        '${details.library == null ? '' : 'at ${details.library}\n'}'
+        '${details.context == null ? '' : '${details.context}\n'}'
+        '$frames';
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: ClipRect(
+        child: ColoredBox(
+          color: const Color(0xFF7F1D1D),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(
+              text,
+              style: const TextStyle(
+                color: Color(0xFFFFFFFF),
+                fontSize: 11,
+                height: 1.25,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+diff --git a/lib/main.dart b/lib/main.dart
+--- a/lib/main.dart
++++ b/lib/main.dart
+@@ -98,5 +98,6 @@ import 'core/screens/cron_screen.dart';
+ import 'core/services/connection_status.dart';
+ import 'core/services/app_error_log.dart';
++import 'core/services/crash_surface.dart';
+ import 'core/services/startup_destination.dart';
+ import 'core/services/notifications/notification_permission_moment.dart';
+ import 'core/services/startup_guard.dart';
+@@ -376,6 +376,7 @@ void main() async {
+   installReleaseLogRedaction();
+   silenceDebugPrintInRelease(); // M5
+   AppErrorLog.install();
++  installCrashSurface();
+   installChatRowErrorWidget();
+   PerformanceTrace.qa.start();
+   if (kVoiceRuntimeEnabled) {
