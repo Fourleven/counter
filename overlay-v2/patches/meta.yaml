@@ -158,10 +158,12 @@
 - id: batch29-whatsnew-per-build
   file: 0025-batch29-whatsnew-per-build.patch
   why: >-
-    版本号跟上游（1.5.0）、Counter 构建号自增（versionCode 14050 → 14052）；「此版本的新功能」按 build 认：
-    prefs 存 `1.5.0+14052`，每个公开 build 写一条自己的要点（应用入网 / 首登重排 / 消息折叠 + 终端/选择器/外链三个修复），
+    版本号跟上游（1.5.0）、Counter 构建号自增（versionCode 14050 → 14053）；「此版本的新功能」按 build 认：
+    prefs 存 `1.5.0+14053`，每个公开 build 写一条自己的要点（应用入网 / 首登重排 / 消息折叠 + 终端/选择器/外链三个修复），
     gate 与 launcher 多读 PackageInfo.buildNumber。关于页「检查新版本」解析 `v1.5.0-ohos.<build>`：基础版本更大或同版本
-    下 build 更大算新版。九种语言的 9 个 whatsNew 键同步补齐。顺手把长消息折叠的「展开/收起」字色改回重点色 accent（batch26 误改成 textSecondary）。
+    下 build 更大算新版。九种语言的 9 个 whatsNew 键同步补齐。界面一致性：长消息折叠的「展开/收起」去掉 textSecondary 覆盖
+    （恢复主题 TextButton 重点色）；钩子 chip 展开区底色改 surfaceVariant、图标尺寸走 HermesSpace；系统摘要胶囊（先前上下文 /
+    看板任务 / 技能）从重点色橙色改成中性 surfaceVariant + textSecondary（只有长按复制，不是操作按钮），文案改「先前对话已压缩」。
   upstream: 上游 whatsNew 按 versionName 只弹一次、条目抄上游 1.5.0 的 10 条亮点；检查更新只比前三段数字。
   drop_when: 上游自带按 build 的 novedades 与带 build 号的更新检查后回退。
   conflict_risk: whats_new_entries.dart、whats_new_gate.dart、whats_new_sheet.dart、about_screen.dart、lib/l10n/app_*.arb（9 个）、ohos/AppScope/app.json5、test/whats_new/*
