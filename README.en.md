@@ -27,9 +27,10 @@ native plugins, permissions, resources and build scripts on top of it.
 If Counter is useful to you, please give it a **Star** (top right ⭐) — that is
 the most direct way to help more Hermes + HarmonyOS users find it.
 
-We may publish **test builds** later (for example for the multi-instance
-connection and running Hermes locally on the phone, which are still in
-progress) and will be looking for more **HarmonyOS phones** to try them on. A
+We may publish **test builds** later (for example for connecting to other,
+heterogeneous agent instances beyond Hermes, and running Hermes locally on the
+phone, which are still in progress) and will be looking for more **HarmonyOS
+phones** to try them on. A
 chat group or contact details may be added here later; until then, **Watch**
 this repo or open an issue with your phone model and HarmonyOS version if you
 can help test new builds.
