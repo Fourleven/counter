@@ -194,3 +194,12 @@
   upstream: 上游把 OOB steer 包封原样显示在气泡里；跨 agent 消息没有专门样式；移除后的错误提示没有动作。后台进程完成已有 _ProcessNotificationRow（不用补）。
   drop_when: 上游自带 OOB 清理、agent 消息事件行和中断动作后回退。
   conflict_risk: chat_screen.dart、active_chat_service.dart、lib/l10n/app_*.arb（9 个）、version 文件、whats_new 测试；新增 agent_message_notice.dart / steer_marker.dart / test/agent_message_notice_test.dart
+- id: batch34-06-compaction-divider-fix
+  file: 0028-batch34-06-compaction-divider-fix.patch
+  why: >-
+    06 包（14056）：补 04 漏掉的分支。「先前对话已压缩」在 `_UserTurnGroup` 分支（chat_screen.dart:24489）
+    仍走 `_SystemBlobChip`（胶囊）；补上和另一路相同的 `_CompactionDivider` 判断，改居中分隔线小字。
+    版本 14056。
+  upstream: 上游只有胶囊；我们 04 的改写漏了这个分支。
+  drop_when: 上游提供压缩分隔线后回退。
+  conflict_risk: chat_screen.dart、version 文件、whats_new 测试

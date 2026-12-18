@@ -1,0 +1,181 @@
+diff --git a/lib/core/screens/chat_screen.dart b/lib/core/screens/chat_screen.dart
+--- a/lib/core/screens/chat_screen.dart
++++ b/lib/core/screens/chat_screen.dart
+@@ -24489,6 +24489,9 @@
+       );
+       final systemChip = _jobChipLabel(content, Strings.of(context));
+       if (systemChip != null && unit.supplements.isEmpty) {
++        if (content.trimLeft().startsWith('[CONTEXT COMPACTION')) {
++          return _CompactionDivider(label: systemChip);
++        }
+         return _SystemBlobChip(label: systemChip, raw: content);
+       }
+       final parsedContent = _parseUserContent(content);
+diff --git a/ohos/AppScope/app.json5 b/ohos/AppScope/app.json5
+--- a/ohos/AppScope/app.json5
++++ b/ohos/AppScope/app.json5
+@@ -2,7 +2,7 @@
+   "app": {
+     "bundleName": "com.fourleven.counter",
+     "vendor": "Fourleven Studio",
+-    "versionCode": 14055,
++    "versionCode": 14056,
+     "versionName": "1.5.0",
+     "icon": "$media:app_icon",
+     "label": "$string:app_name"
+diff --git a/pubspec.yaml b/pubspec.yaml
+--- a/pubspec.yaml
++++ b/pubspec.yaml
+@@ -1,7 +1,7 @@
+ name: hermes_android
+ description: "Hermes Agent — chat with your Hermes Gateway API Server over LAN. SSE streaming, Bearer auth, session management."
+ publish_to: 'none'
+-version: 1.5.0+14055
++version: 1.5.0+14056
+ 
+ environment:
+   sdk: ^3.13.0
+diff --git a/lib/core/whats_new/whats_new_entries.dart b/lib/core/whats_new/whats_new_entries.dart
+--- a/lib/core/whats_new/whats_new_entries.dart
++++ b/lib/core/whats_new/whats_new_entries.dart
+@@ -78,7 +78,7 @@
+   creditNotificationPreview,
+   creditNavigationBar,
+   creditCronRoom,
+-  // 1.5.0 build 14055, notas propias de Counter.
++  // 1.5.0 build 14056, notas propias de Counter.
+   appNetworkTitle,
+   appNetwork,
+   firstRunOrderTitle,
+@@ -146,7 +146,7 @@
+   /// versionName base, sin build ni sufijo de QA (`1.5.0`).
+   final String version;
+ 
+-  /// versionCode de Counter que publica estas notas (`14055`).
++  /// versionCode de Counter que publica estas notas (`14056`).
+   final int build;
+ 
+   final List<WhatsNewHighlight> highlights;
+@@ -165,7 +165,7 @@
+ const whatsNewReleases = <WhatsNewRelease>[
+   WhatsNewRelease(
+     version: '1.5.0',
+-    build: 14055,
++    build: 14056,
+     highlights: [
+       WhatsNewHighlight(
+         WhatsNewTopic.chat,
+diff --git a/lib/core/whats_new/whats_new_gate.dart b/lib/core/whats_new/whats_new_gate.dart
+--- a/lib/core/whats_new/whats_new_gate.dart
++++ b/lib/core/whats_new/whats_new_gate.dart
+@@ -7,7 +7,7 @@
+ import 'whats_new_entries.dart';
+ import 'whats_new_sheet.dart';
+ 
+-/// versionName+versionCode (`1.5.0+14055`) de la última vez que salió la
++/// versionName+versionCode (`1.5.0+14056`) de la última vez que salió la
+ /// ventana, o de la instalación nueva que no la enseñó.
+ const kWhatsNewSeenVersionKey = 'whats_new_seen_version';
+ 
+diff --git a/lib/core/screens/about_screen.dart b/lib/core/screens/about_screen.dart
+--- a/lib/core/screens/about_screen.dart
++++ b/lib/core/screens/about_screen.dart
+@@ -169,7 +169,7 @@
+       }
+       final segments = Uri.parse(location).pathSegments;
+       final tag = segments.isEmpty ? '' : segments.last;
+-      // Tags like `v1.5.0-ohos.14055`: compare base version, then build.
++      // Tags like `v1.5.0-ohos.14056`: compare base version, then build.
+       final latest = RegExp(
+         r'^v?(\d+(?:\.\d+)+)(?:-ohos\.(\d+))?',
+       ).firstMatch(tag);
+diff --git a/test/whats_new/whats_new_gate_test.dart b/test/whats_new/whats_new_gate_test.dart
+--- a/test/whats_new/whats_new_gate_test.dart
++++ b/test/whats_new/whats_new_gate_test.dart
+@@ -1,6 +1,6 @@
+ // «Novedades de esta versión»: cuándo sale la ventana tras actualizar.
+ //
+-// La marca es versionName+versionCode (`1.5.0+14055`): cada build publicado
++// La marca es versionName+versionCode (`1.5.0+14056`): cada build publicado
+ // con novedades sale una vez tras actualizar, aunque comparta versionName.
+ import 'package:flutter_test/flutter_test.dart';
+ import 'package:hermes_android/core/whats_new/whats_new_entries.dart';
+diff --git a/test/whats_new/whats_new_app_launch_test.dart b/test/whats_new/whats_new_app_launch_test.dart
+--- a/test/whats_new/whats_new_app_launch_test.dart
++++ b/test/whats_new/whats_new_app_launch_test.dart
+@@ -63,7 +63,7 @@
+       appName: 'Console',
+       packageName: 'dev.xpetalab.hermes',
+       version: '1.5.0',
+-      buildNumber: '14055',
++      buildNumber: '14056',
+       buildSignature: '',
+     );
+     final secure = <String, String>{'api_key_$_connId': 'key'};
+@@ -175,7 +175,7 @@
+     var app = await pumpApp(tester, prefs: prefs);
+     expect(await pumpFor(tester, _page), isTrue);
+     expect(home, findsOneWidget, reason: 'Home sigue debajo');
+-    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14055');
++    expect(prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14056');
+     await tester.tap(find.byKey(const ValueKey('whats-new-done')));
+     for (var i = 0; i < 20; i++) {
+       await tester.pump(const Duration(milliseconds: 50));
+diff --git a/test/whats_new/whats_new_launcher_test.dart b/test/whats_new/whats_new_launcher_test.dart
+--- a/test/whats_new/whats_new_launcher_test.dart
++++ b/test/whats_new/whats_new_launcher_test.dart
+@@ -10,7 +10,7 @@
+ class _Harness {
+   _Harness(this.prefs, {String? Function()? version, int? Function()? build})
+     : _version = version ?? (() => '1.5.0'),
+-      _build = build ?? (() => 14055);
++      _build = build ?? (() => 14056);
+ 
+   final SharedPreferences prefs;
+   final String? Function() _version;
+@@ -64,8 +64,8 @@
+     await tester.pumpWidget(h.app());
+     h.launcher.start();
+     await _frames(tester);
+-    expect(h.shown, [whatsNewForBuild('1.5.0', 14055)]);
+-    expect(h.prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14055');
++    expect(h.shown, [whatsNewForBuild('1.5.0', 14056)]);
++    expect(h.prefs.getString(kWhatsNewSeenVersionKey), '1.5.0+14056');
+     h.launcher.start();
+     await _frames(tester);
+     expect(h.shown, hasLength(1));
+diff --git a/test/whats_new/whats_new_sheet_test.dart b/test/whats_new/whats_new_sheet_test.dart
+--- a/test/whats_new/whats_new_sheet_test.dart
++++ b/test/whats_new/whats_new_sheet_test.dart
+@@ -320,7 +320,7 @@
+     final prefs = await SharedPreferences.getInstance();
+     expect(prefs.getString(kWhatsNewSeenVersionKey), '1.4.4');
+     final gate = WhatsNewGate(prefs);
+-    expect(gate.due('1.5.0', build: 14055, upgraded: true), isNotNull,
++    expect(gate.due('1.5.0', build: 14056, upgraded: true), isNotNull,
+         reason: 'reabrir no cuenta como la vez tras actualizar');
+   });
+ }
+diff --git a/test/whats_new/whats_new_entries_test.dart b/test/whats_new/whats_new_entries_test.dart
+--- a/test/whats_new/whats_new_entries_test.dart
++++ b/test/whats_new/whats_new_entries_test.dart
+@@ -27,14 +27,14 @@
+     final ids = whatsNewReleases.map((r) => '${r.version}+${r.build}').toList();
+     expect(ids.toSet(), hasLength(ids.length));
+     expect(whatsNewReleases.first.version, '1.5.0');
+-    expect(whatsNewReleases.first.build, 14055);
++    expect(whatsNewReleases.first.build, 14056);
+     expect(whatsNewLatest, same(whatsNewReleases.first));
+-    expect(whatsNewForBuild('1.5.0', 14055), same(whatsNewReleases.first));
+-    expect(whatsNewForBuild('1.5.0', 14054), isNull);
++    expect(whatsNewForBuild('1.5.0', 14056), same(whatsNewReleases.first));
++    expect(whatsNewForBuild('1.5.0', 14055), isNull);
+   });
+ 
+-  test('1.5.0 build 14055: nuestros destacados y arreglos', () {
+-    final release = whatsNewForBuild('1.5.0', 14055)!;
++  test('1.5.0 build 14056: nuestros destacados y arreglos', () {
++    final release = whatsNewForBuild('1.5.0', 14056)!;
+     expect(release.highlights.length, 3);
+     expect(release.fixes.length, inInclusiveRange(1, 5));
+     final texts = [
