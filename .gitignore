@@ -1,48 +1,80 @@
-# Build output
-build/
-**/build/
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
 .dart_tool/
-**/.dart_tool/
-ohos/.hvigor/
-ohos/oh_modules/
-ohos/node_modules/
-ohos/local.properties
-ohos/entry/libs/**/libapp.so
-ohos/entry/src/main/resources/rawfile/flutter_assets/
 
-# HAP / APK artifacts
-*.hap
-*.apk
-*.app
-*.ipa
-releases/
-artifacts/
+# Localizaciones generadas por gen-l10n (generate: true). Las fuentes
+# traducibles son lib/l10n/*.arb; el .dart se regenera en pub get/build.
+lib/l10n/app_localizations*.dart
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
 
-# Signing and local credentials
-*.p12
-*.pfx
-*.p7b
+# Proyecto Android-only (ADR-024). Flutter puede regenerar un Runner iOS al
+# resolver plugins; se ignora completo hasta que exista soporte iOS real.
+/ios/
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio will place build artifacts here
+/release-apks/
+/dist/
+
+# Local keystore properties
+/key.properties
 *.jks
 *.keystore
+*.p12
+*.pfx
 *.pem
 *.key
+google-services.json
+GoogleService-Info.plist
 *.p8
-key.properties
-local.properties
 .env
 .env.*
 !.env.example
 
-# Local logs and editor state
-*.log
-.DS_Store
-.idea/
-.vscode/
-*.iml
+# Salida de goldens fallidos y caché de herramientas (no versionar)
+test/failures/
+releases/
+/artifacts/
 
-# Keep the OHOS native library we intentionally vendor
-!overlay-v2/platform/ohos/entry/libs/**/libsqlite3.so
+# Local tool state and handoff material; never public source.
+/.rollback-snapshots/
 
-# Python
-__pycache__/
-*.pyc
+# Local worktrees and plans; never public source. Listed so a stray
+# `git add -A` cannot publish them.
+/.worktrees/
+/.hermes/
