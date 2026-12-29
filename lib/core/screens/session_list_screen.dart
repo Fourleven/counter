@@ -150,6 +150,7 @@ extension _SessionCategoryLabel on SessionCategory {
   String label(Strings s) => switch (this) {
     SessionCategory.chats => s.slFilterAll,
     SessionCategory.automation => s.slFilterAutomation,
+    SessionCategory.a2a => 'A2A',
     SessionCategory.all => s.slFilterEverything,
   };
 }
@@ -4503,7 +4504,8 @@ class _SessionListScreenState extends State<SessionListScreen>
                     onCreateNew:
                         !_showArchived &&
                             _searchQuery.trim().isEmpty &&
-                            _activeCategory != SessionCategory.automation
+                            _activeCategory != SessionCategory.automation &&
+                            _activeCategory != SessionCategory.a2a
                         ? _createNewSession
                         : null,
                   ),
@@ -5403,15 +5405,22 @@ class _SessionListScreenState extends State<SessionListScreen>
           key: const ValueKey('session-filter-automation'),
           value: SessionCategory.automation,
           label: SessionCategory.automation.label(s),
-          flex: 12,
-          horizontalPadding: 6,
+          flex: 11,
+          horizontalPadding: 4,
+        ),
+        HermesSegment(
+          key: const ValueKey('session-filter-a2a'),
+          value: SessionCategory.a2a,
+          label: SessionCategory.a2a.label(s),
+          flex: 5,
+          horizontalPadding: 4,
         ),
         HermesSegment(
           key: const ValueKey('session-filter-everything'),
           value: SessionCategory.all,
           label: SessionCategory.all.label(s),
-          flex: 4,
-          horizontalPadding: 6,
+          flex: 5,
+          horizontalPadding: 4,
         ),
       ],
     );

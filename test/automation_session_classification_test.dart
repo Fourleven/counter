@@ -27,7 +27,7 @@ void main() {
     'acp',
     'webhook',
   ];
-  const chats = <String>['desktop', 'cli', 'bot_room', 'api_server', 'mobile'];
+  const chats = <String>['desktop', 'cli', 'api_server', 'mobile'];
 
   for (final source in automation) {
     test('source "$source" is an automation run, never a chat', () {
@@ -61,7 +61,7 @@ void main() {
     final drawer = File(
       'lib/core/widgets/hermes_drawer.dart',
     ).readAsStringSync();
-    expect(drawer, contains('!session.isAutomation'));
+    expect(drawer, contains('SessionCategory.chats.includesSource(session.source)'));
     expect(drawer, isNot(contains('.isKanbanJob')));
     final home = File(
       'lib/core/screens/home_dashboard_screen.dart',
@@ -70,7 +70,7 @@ void main() {
       home.replaceAll(RegExp(r'\s+'), ' '),
       contains(
         'static bool _isHomeRecentKind(Session s) => '
-        '!s.isAutomation && s.listsAsOwnRow;',
+        'SessionCategory.chats.includesSource(s.source) && s.listsAsOwnRow;',
       ),
     );
   });

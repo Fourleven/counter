@@ -10,6 +10,10 @@ library;
 
 const String personaHookMarker = '【人设·已加载】';
 const String skillHookMarker = '【技能提示·自动】';
+const String ponytailHookLabel = 'Ponytail';
+final RegExp _ponytailHeader = RegExp(
+  r'^PONYTAIL MODE (?:ACTIVE — level: (?:lite|full|ultra)|OFF)\s*$',
+);
 
 /// Envelope any `pre_llm_call` hook can wrap its context in:
 /// `<hook-context title="…">…</hook-context>`. The title is the chip label.
@@ -73,7 +77,9 @@ HookContextSplit splitHookContext(String text) {
       rest = rest.replaceAll(hookContextEnvelope, '').trimRight();
     }
   }
-  if (!rest.contains(personaHookMarker) && !rest.contains(skillHookMarker)) {
+  if (!rest.contains(personaHookMarker) &&
+      !rest.contains(skillHookMarker) &&
+      !rest.split('\n').any((line) => _ponytailHeader.hasMatch(line.trim()))) {
     return HookContextSplit(visible: rest, blocks: blocks);
   }
   final lines = rest.split('\n');
@@ -82,6 +88,27 @@ HookContextSplit splitHookContext(String text) {
   while (i < lines.length) {
     final line = lines[i];
     final trimmed = line.trimLeft();
+    if (_ponytailHeader.hasMatch(trimmed)) {
+      final start = i;
+      i++;
+      while (i < lines.length) {
+        final next = lines[i].trimLeft();
+        if (next.startsWith(personaHookMarker) ||
+            next.startsWith(skillHookMarker) ||
+            _ponytailHeader.hasMatch(next)) {
+          break;
+        }
+        i++;
+      }
+      blocks.add(
+        HookContextBlock(
+          kind: HookContextKind.hook,
+          text: lines.sublist(start, i).join('\n').trimRight(),
+          label: ponytailHookLabel,
+        ),
+      );
+      continue;
+    }
     if (trimmed.startsWith(personaHookMarker)) {
       final start = i;
       i++;

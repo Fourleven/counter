@@ -77,6 +77,32 @@ void main() {
     expect(split.blocks, isEmpty);
   });
 
+  test('un bloque de Ponytail sin envolver se pliega como contexto', () {
+    const raw = 'Pregunta\n\n'
+        'PONYTAIL MODE ACTIVE — level: full\n\n'
+        '# Ponytail\n\n'
+        'You are a lazy senior developer.';
+    final split = splitHookContext(raw);
+    expect(split.visible, 'Pregunta');
+    expect(split.blocks, hasLength(1));
+    expect(split.blocks.single.kind, HookContextKind.hook);
+    expect(split.blocks.single.label, 'Ponytail');
+    expect(split.blocks.single.text, contains('# Ponytail'));
+    expect(memoryContextDisplayText('user', raw), 'Pregunta');
+    expect(appendedContextBlocks(raw).single.label, 'Ponytail');
+  });
+
+  test('Ponytail pegado delante de un hook envuelto no se come el resto', () {
+    const raw = 'Pregunta\n\n'
+        'PONYTAIL MODE ACTIVE — level: full\n\n'
+        '# Ponytail\n\n'
+        '<hook-context title="技能提示">usa skill</hook-context>';
+    final split = splitHookContext(raw);
+    expect(split.visible, 'Pregunta');
+    expect(split.blocks.map((b) => b.label).toList(), ['技能提示', 'Ponytail']);
+    expect(split.blocks.last.text, contains('# Ponytail'));
+  });
+
   test('appendedContextBlocks: memoria, OMH y hooks se vuelven chips', () {
     const raw = 'Pregunta\n\n'
         '<memory-context>\n'

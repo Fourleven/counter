@@ -4,6 +4,12 @@ All notable public changes are documented here. Internal QA/profile artifacts
 are not releases.
 
 
+## Counter 1.5.0 · ohos.14076
+
+- Conversation list gets a dedicated A2A tab; Chats now excludes `a2a` and hosted-room (`bot_room`) sessions, and Home/drawer recents follow the same source classifier.
+- Raw Ponytail `PONYTAIL MODE ACTIVE — level: …` / `PONYTAIL MODE OFF` blocks fold into a `Ponytail` context chip instead of appearing in the user bubble (including multimodal turns).
+- Includes the 14075 fixes: stale failed-turn cards hidden after a newer user turn; a single failed cold-start REST probe stays “reconnecting” instead of showing offline.
+
 ## Counter 1.5.0 · ohos.14075
 
 - A failed-turn error card (`assistant_error`) is hidden once a newer user turn exists, including in the reopened-transcript cache; the latest failure still shows with its retry action.

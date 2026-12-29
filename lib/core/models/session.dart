@@ -337,6 +337,12 @@ class Session implements SessionSortKey {
   /// Chats/Automation tabs and the history cleanup can never disagree.
   bool get isAutomation => AutomationSessionSources.contains(source);
 
+  /// Agent-to-agent session (Hermes source `a2a`), not a human chat.
+  bool get isA2a => NonChatSessionSources.contains(source) && source.trim() == NonChatSessionSources.a2a;
+
+  /// Hosted multi-bot room (Hermes source `bot_room`), shown in Rooms instead.
+  bool get isBotRoom => source.trim() == NonChatSessionSources.botRoom;
+
   /// Whether this row is its own entry in a session list (Home recents,
   /// Conversations, drawer), one rule for every screen.
   ///

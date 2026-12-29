@@ -17,6 +17,7 @@ import '../screens/herdr_agents_screen.dart';
 import '../screens/mission_control_screen.dart';
 import '../screens/profiles_screen.dart';
 import 'projects/projects_center_with_agents.dart';
+import '../models/session_category.dart';
 import '../screens/session_list_screen.dart';
 import '../screens/voice_settings_screen.dart';
 import '../screens/tasks_screen.dart';
@@ -785,7 +786,7 @@ class _DrawerRecentSessionsState extends State<_DrawerRecentSessions> {
           !archive.isSessionDeleted(session) &&
           !archive.isSessionHidden(session) &&
           !archive.isHidden(session.id) &&
-          !session.isAutomation &&
+          SessionCategory.chats.includesSource(session.source) &&
           session.listsAsOwnRow;
       // Four rows need one Desktop-sized page, not the whole history.
       final sessions = await client.getSessions(

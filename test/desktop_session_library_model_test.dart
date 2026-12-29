@@ -57,9 +57,32 @@ void main() {
 
     expect(
       SessionCategory.chats.excludeSources,
-      AutomationSessionSources.values,
+      const [
+        ...AutomationSessionSources.values,
+        ...NonChatSessionSources.values,
+      ],
     );
     expect(SessionCategory.automation.sources, AutomationSessionSources.values);
+    expect(
+      SessionCategory.a2a.sources,
+      const [NonChatSessionSources.a2a],
+    );
+    expect(
+      SessionCategory.a2a.includesSource('a2a'),
+      isTrue,
+    );
+    expect(
+      SessionCategory.chats.includesSource('a2a'),
+      isFalse,
+    );
+    expect(
+      SessionCategory.chats.includesSource('bot_room'),
+      isFalse,
+    );
+    expect(
+      SessionCategory.all.includesSource('a2a'),
+      isTrue,
+    );
     expect(SessionCategory.all.sources, isEmpty);
     expect(SessionCategory.all.excludeSources, isEmpty);
     expect(
