@@ -4,7 +4,12 @@ All notable public changes are documented here. Internal QA/profile artifacts
 are not releases.
 
 
-## Counter 1.5.0 · ohos.14074 — current
+## Counter 1.5.0 · ohos.14075
+
+- A failed-turn error card (`assistant_error`) is hidden once a newer user turn exists, including in the reopened-transcript cache; the latest failure still shows with its retry action.
+- A single failed REST probe on a cold-start connection now stays “reconnecting” instead of showing the offline card/status; repeated failures still report offline. Fixes occasional false “cloud offline” on cold launch.
+
+## Counter 1.5.0 · ohos.14074
 
 Cross-instance room follow-up. Hermes-first client; shared-agent workspace contracts remain groundwork, not a released multi-agent platform.
 

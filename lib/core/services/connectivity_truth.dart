@@ -250,6 +250,11 @@ class ConnectivityTruthService extends ChangeNotifier {
         case ConnectionStatusKind.authRequired:
         case ConnectionStatusKind.noNetwork:
         case ConnectionStatusKind.noServer:
+          // A cold-start probe can fail once while the network/node is still
+          // settling; only repeated failures prove the server is down.
+          if ((_restFailures[connectionId] ?? 1) < 2) {
+            return ConnectivityTruthState.reconnecting;
+          }
           return ConnectivityTruthState.offline;
         case ConnectionStatusKind.reconnecting:
         case ConnectionStatusKind.connecting:

@@ -39,7 +39,7 @@ Home widgets: 2×2 Status, 2×4 Status · Create, 2×2 Create.
 3. Open Counter, enter your Hermes Dashboard address, or connect via SSH / the in-app Tailscale node.
 
 - Bundle: `com.fourleven.counter`
-- Current version: `1.5.0 / 14074`
+- Current version: `1.5.0 / 14075`
 - Requires HarmonyOS 5.0.5 (API 17)+ on arm64, and a reachable Hermes Agent.
 
 ## Build from source

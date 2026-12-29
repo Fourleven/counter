@@ -4013,6 +4013,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen>
                   _initialLoadComplete &&
                   !_checking &&
                   !_showingColdStartRecents &&
+                  !_truthReconnecting &&
                   (!_healthOk || _truthOffline);
               // El dock flotante (`Dock`) se pinta como overlay
               // (Positioned) ENCIMA de esta lista, no reserva espacio por sí

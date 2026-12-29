@@ -331,4 +331,53 @@ void main() {
       expect(cachedOnReopen('nested-0'), isFalse);
     },
   );
+
+  test('a failed turn card is hidden once a newer user turn exists', () {
+    final chat = attach(loader: (_, _) async => List.of(_rows));
+    chat.internalMessagesForTesting = [
+      {'id': 4, 'role': 'assistant', 'content': 'respuesta nueva'},
+      {'id': 3, 'role': 'user', 'content': 'consulta nueva'},
+      {
+        'role': 'assistant_error',
+        'content': 'El envío perdió su autorización antes de entregarse.',
+        '_prompt': 'consulta vieja',
+      },
+      {'id': 1, 'role': 'user', 'content': 'consulta vieja'},
+    ];
+    chat.messagesLoaded = true;
+
+    expect(
+      chat.messages.where((row) => row['role'] == 'assistant_error'),
+      isEmpty,
+    );
+    expect(chat.messages.map((row) => row['content']), [
+      'respuesta nueva',
+      'consulta nueva',
+      'consulta vieja',
+    ]);
+    expect(
+      chat.reopenTranscriptSnapshot()!.where(
+        (row) => row['role'] == 'assistant_error',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('the latest failed turn card stays visible', () {
+    final chat = attach(loader: (_, _) async => List.of(_rows));
+    chat.internalMessagesForTesting = [
+      {
+        'role': 'assistant_error',
+        'content': 'El envío perdió su autorización antes de entregarse.',
+        '_prompt': 'consulta vieja',
+      },
+      {'id': 1, 'role': 'user', 'content': 'consulta vieja'},
+    ];
+    chat.messagesLoaded = true;
+
+    expect(
+      chat.messages.where((row) => row['role'] == 'assistant_error'),
+      hasLength(1),
+    );
+  });
 }

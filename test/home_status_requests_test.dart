@@ -570,6 +570,21 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('a first cold-start probe failure stays reconnecting, not offline', (
+    tester,
+  ) async {
+    final server = _Server(healthStatus: 503);
+    await pumpHome(tester, server);
+    expect(find.byKey(const ValueKey('home-offline-retry')), findsNothing);
+    expect(find.text('Reconnecting…'), findsOneWidget);
+
+    server.healthStatus = 200;
+    await tester.pump(const Duration(seconds: 1));
+    await settleHome(tester);
+    expect(find.text('online · Default'), findsOneWidget);
+    await unmount(tester);
+  });
+
   // qa9485 N2: every background re-check painted «checking · QA» and back,
   // so a healthy Home blinked. Once online it stays online while a re-check
   // runs; «checking» is only for a first check or after a failure.

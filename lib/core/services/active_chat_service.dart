@@ -9799,6 +9799,8 @@ class ActiveChat with WidgetsBindingObserver {
     final visible = <Map<String, dynamic>>[];
     for (final message in rows) {
       final role = message['role'];
+      final isErrorRow =
+          role == 'assistant_error' || role == 'assistant_error_dismissed';
       final explicitDismissed =
           role == 'assistant_error_dismissed' ||
           (role == 'assistant_error' && message['error_dismissed'] == true);
@@ -9807,8 +9809,10 @@ class ActiveChat with WidgetsBindingObserver {
           _dismissedAssistantErrorKeys.contains(
             _assistantErrorDismissalKey(message),
           );
+      // An old failure card (dismissed or not) is stale once the user has sent
+      // a newer turn: retrying the old prompt is no longer the next action.
+      if (isErrorRow && newerRealUserTurn) continue;
       if (explicitDismissed || matchedDismissed) {
-        if (newerRealUserTurn) continue;
         visible.add({
           ...message,
           'role': 'assistant_error_dismissed',
@@ -11833,14 +11837,28 @@ class ActiveChat with WidgetsBindingObserver {
   static List<Map<String, dynamic>> _withoutLocalTurnErrors(
     Iterable<Map<String, dynamic>> rows,
   ) {
+    final source = rows.toList(growable: false);
+    var newerRealUserTurn = false;
+    final staleErrors = <Object?>{};
+    for (final message in source) {
+      final role = message['role'];
+      if (role == 'assistant_error' || role == 'assistant_error_dismissed') {
+        if (newerRealUserTurn) {
+          staleErrors.add(message['_localTranscriptProjectionId']);
+          staleErrors.add(message);
+        }
+      } else if (isRealUserTurn(message)) {
+        newerRealUserTurn = true;
+      }
+    }
     final dropped = <Object?>{
-      for (final message in rows)
-        if (_isLocalRecoveryNotice(message))
+      for (final message in source)
+        if (_isLocalRecoveryNotice(message) || staleErrors.contains(message))
           message['_localTranscriptProjectionId'],
     }..remove(null);
     return [
-      for (final message in rows)
-        if (!_isLocalRecoveryNotice(message))
+      for (final message in source)
+        if (!_isLocalRecoveryNotice(message) && !staleErrors.contains(message))
           if (message.containsKey('_localTranscriptPairId') &&
               dropped.contains(message['_localTranscriptPairId']))
             (Map<String, dynamic>.from(message)

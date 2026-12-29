@@ -1,9 +1,32 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/models/connection.dart';
 import 'package:hermes_android/core/services/connectivity_truth.dart';
+import 'package:hermes_android/core/services/connection_status.dart';
+
+import 'support/fake_connection_link.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   final truth = ConnectivityTruthService.instance;
+
+  test('one failed REST probe on a cold-start link stays reconnecting', () {
+    const id = 'cold-start-rest-grace';
+    final registry = ConnectionStatusRegistry.instance..reset();
+    final link = FakeConnectionLink();
+    registry.bind(id, link);
+    link.change(() => link.linkReconnectAt = DateTime(2026));
+
+    truth.reportRest(id, reachable: false);
+    registry.reportRest(id, reachable: false);
+    expect(
+      truth.stateFor(id, embedded: false),
+      ConnectivityTruthState.reconnecting,
+    );
+
+    truth.reportRest(id, reachable: false);
+    expect(truth.stateFor(id, embedded: false), ConnectivityTruthState.offline);
+    registry.reset();
+  });
 
   group('resume boundary', () {
     test('a fresh REST proof after resume clears reconnecting', () async {
