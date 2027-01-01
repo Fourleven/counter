@@ -1916,6 +1916,8 @@
   "slEmptySubtitle": "Commence une nouvelle session avec le bouton +",
   "slEmptyAutomationTitle": "Aucune session d’automatisation",
   "slEmptyAutomationSubtitle": "Les cron, outils, API, ACP, flux, délégations et webhooks apparaîtront ici.",
+  "slEmptyA2aTitle": "Aucune session A2A",
+  "slEmptyA2aSubtitle": "Les sessions A2A lancées par un pair apparaîtront ici.",
   "slConnectionError": "erreur de connexion",
   "slListNotLoaded": "Impossible de charger la liste. Vérifie la connexion et réessaie.",
   "slNoGateway": "Ton Hermes est inaccessible",

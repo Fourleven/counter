@@ -1916,6 +1916,8 @@
   "slEmptySubtitle": "+ボタンで新しいセッションを始めてください",
   "slEmptyAutomationTitle": "自動処理セッションなし",
   "slEmptyAutomationSubtitle": "cron、ツール、API、ACP、フロー、委譲、webhookがここに表示されます。",
+  "slEmptyA2aTitle": "A2A セッションはありません",
+  "slEmptyA2aSubtitle": "他のピアから開始された A2A セッションがここに表示されます。",
   "slConnectionError": "接続エラー",
   "slListNotLoaded": "一覧を読み込めませんでした。接続を確認して再試行してください。",
   "slNoGateway": "Hermesに接続できません",

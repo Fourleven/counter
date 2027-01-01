@@ -1916,6 +1916,8 @@
   "slEmptySubtitle": "+ 버튼으로 새 세션을 시작하세요",
   "slEmptyAutomationTitle": "자동화 세션 없음",
   "slEmptyAutomationSubtitle": "Cron, 도구, API, ACP, 워크플로, 위임 및 웹훅이 여기에 표시됩니다.",
+  "slEmptyA2aTitle": "A2A 세션이 없습니다",
+  "slEmptyA2aSubtitle": "다른 피어가 시작한 A2A 세션이 여기에 표시됩니다.",
   "slConnectionError": "연결 오류",
   "slListNotLoaded": "목록을 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.",
   "slNoGateway": "Hermes에 연결할 수 없습니다",

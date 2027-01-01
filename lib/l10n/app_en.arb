@@ -2771,6 +2771,8 @@
   "slEmptySubtitle": "Start a new session with the + button",
   "slEmptyAutomationTitle": "No automation sessions",
   "slEmptyAutomationSubtitle": "Cron, tools, API, ACP, flows, delegates, and webhooks will appear here.",
+  "slEmptyA2aTitle": "No A2A sessions",
+  "slEmptyA2aSubtitle": "Agent-to-agent sessions started by another peer will appear here.",
   "slConnectionError": "connection error",
   "slListNotLoaded": "Couldn't load the list. Check the connection and try again.",
   "slNoGateway": "Can't reach your Hermes",

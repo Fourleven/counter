@@ -1916,6 +1916,8 @@
   "slEmptySubtitle": "Inizia una nuova sessione con il pulsante +",
   "slEmptyAutomationTitle": "Nessuna sessione di automazione",
   "slEmptyAutomationSubtitle": "Qui appariranno cron, strumenti, API, ACP, flussi, deleghe e webhook.",
+  "slEmptyA2aTitle": "Nessuna sessione A2A",
+  "slEmptyA2aSubtitle": "Le sessioni A2A avviate da un peer appariranno qui.",
   "slConnectionError": "errore di connessione",
   "slListNotLoaded": "Impossibile caricare l'elenco. Controlla la connessione e riprova.",
   "slNoGateway": "Non raggiungo il tuo Hermes",

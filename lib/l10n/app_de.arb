@@ -1916,6 +1916,8 @@
   "slEmptySubtitle": "Starte eine neue Sitzung über die Schaltfläche +",
   "slEmptyAutomationTitle": "Keine Automatisierungssitzungen",
   "slEmptyAutomationSubtitle": "Hier erscheinen Cron, Werkzeuge, API, ACP, Abläufe, Delegierungen und Webhooks.",
+  "slEmptyA2aTitle": "Keine A2A-Sitzungen",
+  "slEmptyA2aSubtitle": "Von einem anderen Peer gestartete A2A-Sitzungen erscheinen hier.",
   "slConnectionError": "Verbindungsfehler",
   "slListNotLoaded": "Die Liste konnte nicht geladen werden. Prüfe die Verbindung und versuche es erneut.",
   "slNoGateway": "Dein Hermes ist nicht erreichbar",

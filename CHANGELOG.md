@@ -4,6 +4,11 @@ All notable public changes are documented here. Internal QA/profile artifacts
 are not releases.
 
 
+## Counter 1.5.0 · ohos.14077
+
+- Conversation category switch uses equal-width segments (with `fitLabels` for long translations), so the selected orange pill no longer doubles in width for Automation.
+- A2A empty state is now dedicated (“No A2A sessions / sessions started by another peer will appear here”) and no longer prompts to create a chat; added in all 9 locales.
+
 ## Counter 1.5.0 · ohos.14076
 
 - Conversation list gets a dedicated A2A tab; Chats now excludes `a2a` and hosted-room (`bot_room`) sessions, and Home/drawer recents follow the same source classifier.

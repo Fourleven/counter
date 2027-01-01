@@ -4500,6 +4500,7 @@ class _SessionListScreenState extends State<SessionListScreen>
                     archived: _showArchived,
                     hidden: _hiddenView,
                     automation: _activeCategory == SessionCategory.automation,
+                    a2a: _activeCategory == SessionCategory.a2a,
                     searching: _searchQuery.isNotEmpty,
                     onCreateNew:
                         !_showArchived &&
@@ -5393,33 +5394,34 @@ class _SessionListScreenState extends State<SessionListScreen>
     final categories = HermesSegmentedControl<SessionCategory>(
       value: _activeCategory,
       onChanged: _selectCategory,
+      fitLabels: true,
       segments: [
         HermesSegment(
           key: const ValueKey('session-filter-all'),
           value: SessionCategory.chats,
           label: SessionCategory.chats.label(s),
-          flex: 5,
-          horizontalPadding: 6,
+          flex: 1,
+          horizontalPadding: 4,
         ),
         HermesSegment(
           key: const ValueKey('session-filter-automation'),
           value: SessionCategory.automation,
           label: SessionCategory.automation.label(s),
-          flex: 11,
+          flex: 1,
           horizontalPadding: 4,
         ),
         HermesSegment(
           key: const ValueKey('session-filter-a2a'),
           value: SessionCategory.a2a,
           label: SessionCategory.a2a.label(s),
-          flex: 5,
+          flex: 1,
           horizontalPadding: 4,
         ),
         HermesSegment(
           key: const ValueKey('session-filter-everything'),
           value: SessionCategory.all,
           label: SessionCategory.all.label(s),
-          flex: 5,
+          flex: 1,
           horizontalPadding: 4,
         ),
       ],
@@ -6796,6 +6798,7 @@ class _FilteredEmptyState extends StatelessWidget {
   final bool archived;
   final bool hidden;
   final bool automation;
+  final bool a2a;
   final bool searching;
   final VoidCallback? onCreateNew;
 
@@ -6803,6 +6806,7 @@ class _FilteredEmptyState extends StatelessWidget {
     required this.archived,
     this.hidden = false,
     required this.automation,
+    this.a2a = false,
     required this.searching,
     this.onCreateNew,
   });
@@ -6829,6 +6833,10 @@ class _FilteredEmptyState extends StatelessWidget {
       icon = HIcons.schedule_outlined;
       title = s.slEmptyAutomationTitle;
       subtitle = s.slEmptyAutomationSubtitle;
+    } else if (a2a) {
+      icon = HIcons.hub_outlined;
+      title = s.slEmptyA2aTitle;
+      subtitle = s.slEmptyA2aSubtitle;
     } else {
       icon = HIcons.chat_bubble_outline;
       title = s.slEmptyTitle;

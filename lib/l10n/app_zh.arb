@@ -1916,6 +1916,8 @@
   "slEmptySubtitle": "点击 + 按钮开始新会话",
   "slEmptyAutomationTitle": "暂无自动化会话",
   "slEmptyAutomationSubtitle": "cron、工具、API、ACP、流程、委派任务和 Webhook 会显示在这里。",
+  "slEmptyA2aTitle": "暂无 A2A 对话",
+  "slEmptyA2aSubtitle": "其他 Agent 发起的 A2A 会话会显示在这里。",
   "slConnectionError": "连接错误",
   "slListNotLoaded": "无法加载列表。请检查连接后重试。",
   "slNoGateway": "无法连接你的 Hermes",

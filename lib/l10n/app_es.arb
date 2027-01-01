@@ -3355,6 +3355,8 @@
   "slEmptySubtitle": "Empieza una nueva sesión con el botón +",
   "slEmptyAutomationTitle": "Sin sesiones de automatización",
   "slEmptyAutomationSubtitle": "Aquí aparecerán cron, herramientas, API, ACP, flujos, delegaciones y webhooks.",
+  "slEmptyA2aTitle": "Sin sesiones A2A",
+  "slEmptyA2aSubtitle": "Las sesiones A2A iniciadas por otro agente aparecerán aquí.",
   "slConnectionError": "error de conexión",
   "slListNotLoaded": "No se pudo cargar la lista. Comprueba la conexión y reinténtalo.",
   "slNoGateway": "No llego a tu Hermes",
