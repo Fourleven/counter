@@ -3613,6 +3613,17 @@ class _SessionListScreenState extends State<SessionListScreen>
     return age.inDays > 7 || (s.messageCount == 0 && age.inDays >= 1);
   }
 
+  String a2aPeerName(Session session) {
+    final title = session.title.trim();
+    if (title.toLowerCase().startsWith('a2a-')) {
+      final rest = title.substring(4);
+      final cut = rest.indexOf('-');
+      final peer = cut > 0 ? rest.substring(0, cut) : rest;
+      if (peer.trim().isNotEmpty) return peer.trim();
+    }
+    return session.title.trim().isEmpty ? 'A2A' : session.title.trim();
+  }
+
   String platformDisplayName(String source) => switch (source.trim().toLowerCase()) {
     'qq' || 'qqbot' => 'QQ',
     'weixin' || 'wechat' => 'WeChat',
@@ -3646,6 +3657,23 @@ class _SessionListScreenState extends State<SessionListScreen>
       ];
     }
 
+    if (_activeCategory == SessionCategory.a2a) {
+      final byPeer = <String, List<Session>>{};
+      final order = <String>[];
+      for (final s in sessions) {
+        final peer = a2aPeerName(s);
+        final rows = byPeer.putIfAbsent(peer, () {
+          order.add(peer);
+          return <Session>[];
+        });
+        rows.add(s);
+      }
+      final out = <Object>[];
+      for (final peer in order) {
+        out.addAll(card('A2A · $peer', byPeer[peer]!, first: out.isEmpty));
+      }
+      return out;
+    }
     if (_activeCategory == SessionCategory.channels) {
       final byPlatform = <String, List<Session>>{};
       final order = <String>[];

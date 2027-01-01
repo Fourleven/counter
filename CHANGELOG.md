@@ -1,3 +1,12 @@
+## Counter 1.0.0 · build 1
+
+Counter versioning is now independent from Hermes Console: product version `1.0.0`, build `1`, versionCode `1000001`; upstream baseline remains Hermes Console v1.5.0.
+
+- Channels category with platform grouping (QQ/WeChat/Discord/Telegram/Slack and other platform sessions) and dedicated empty state.
+- A2A tab groups sessions by peer/agent instead of showing raw `a2a-...` titles.
+- Raw Ponytail context folds into a Ponytail chip.
+- Includes stale failed-turn card and cold-start reconnect fixes.
+
 # Changelog
 
 All notable public changes are documented here. Internal QA/profile artifacts
