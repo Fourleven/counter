@@ -4,6 +4,11 @@ All notable public changes are documented here. Internal QA/profile artifacts
 are not releases.
 
 
+## Counter 1.5.0 · ohos.14078
+
+- Added the Channels category: Hermes platform sessions (QQ/WeChat/Discord/Telegram/Slack/etc.) leave Chats and are grouped by platform inside the Channels tab, reusing the existing activity/created/token/cost sort.
+- Channel empty state and filter label localized in 9 languages.
+
 ## Counter 1.5.0 · ohos.14077
 
 - Conversation category switch uses equal-width segments (with `fitLabels` for long translations), so the selected orange pill no longer doubles in width for Automation.

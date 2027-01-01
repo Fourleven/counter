@@ -49,7 +49,7 @@ void main() {
   });
 
   test('Chats conserva fuentes humanas o futuras y Todo no oculta ninguna', () {
-    for (final source in const ['mobile', 'tui', 'telegram', 'custom-source']) {
+    for (final source in const ['mobile', 'tui', 'custom-source']) {
       expect(SessionCategory.chats.includesSource(source), isTrue);
       expect(SessionCategory.automation.includesSource(source), isFalse);
       expect(SessionCategory.all.includesSource(source), isTrue);
@@ -60,6 +60,7 @@ void main() {
       const [
         ...AutomationSessionSources.values,
         ...NonChatSessionSources.values,
+        ...ChannelSessionSources.values,
       ],
     );
     expect(SessionCategory.automation.sources, AutomationSessionSources.values);

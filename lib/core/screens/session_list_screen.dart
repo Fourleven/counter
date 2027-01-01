@@ -151,6 +151,7 @@ extension _SessionCategoryLabel on SessionCategory {
     SessionCategory.chats => s.slFilterAll,
     SessionCategory.automation => s.slFilterAutomation,
     SessionCategory.a2a => 'A2A',
+    SessionCategory.channels => s.slFilterChannels,
     SessionCategory.all => s.slFilterEverything,
   };
 }
@@ -3612,6 +3613,24 @@ class _SessionListScreenState extends State<SessionListScreen>
     return age.inDays > 7 || (s.messageCount == 0 && age.inDays >= 1);
   }
 
+  String platformDisplayName(String source) => switch (source.trim().toLowerCase()) {
+    'qq' || 'qqbot' => 'QQ',
+    'weixin' || 'wechat' => 'WeChat',
+    'telegram' => 'Telegram',
+    'discord' => 'Discord',
+    'whatsapp' || 'whatsapp_cloud' => 'WhatsApp',
+    'slack' => 'Slack',
+    'signal' => 'Signal',
+    'matrix' => 'Matrix',
+    'email' => 'Email',
+    'sms' => 'SMS',
+    'feishu' => 'Feishu',
+    'line' => 'LINE',
+    'teams' => 'Teams',
+    'irc' => 'IRC',
+    final other => other.isEmpty ? 'Other' : '${other[0].toUpperCase()}${other.substring(1)}',
+  };
+
   List<Object> _groupedEntries(List<Session> sessions) {
     final str = Strings.of(context);
     List<Object> card(String label, List<Session> rows, {required bool first}) {
@@ -3627,6 +3646,24 @@ class _SessionListScreenState extends State<SessionListScreen>
       ];
     }
 
+    if (_activeCategory == SessionCategory.channels) {
+      final byPlatform = <String, List<Session>>{};
+      final order = <String>[];
+      for (final s in sessions) {
+        final key = s.source.trim().isEmpty ? 'other' : s.source.trim();
+        final rows = byPlatform.putIfAbsent(key, () {
+          order.add(key);
+          return <Session>[];
+        });
+        rows.add(s);
+      }
+      final out = <Object>[];
+      for (final key in order) {
+        final rows = byPlatform[key]!;
+        out.addAll(card(platformDisplayName(key), rows, first: out.isEmpty));
+      }
+      return out;
+    }
     if (_showArchived) {
       return card(
         _hiddenView ? str.slArchiveViewHidden : str.slFilterArchived,
@@ -4501,12 +4538,14 @@ class _SessionListScreenState extends State<SessionListScreen>
                     hidden: _hiddenView,
                     automation: _activeCategory == SessionCategory.automation,
                     a2a: _activeCategory == SessionCategory.a2a,
+                    channels: _activeCategory == SessionCategory.channels,
                     searching: _searchQuery.isNotEmpty,
                     onCreateNew:
                         !_showArchived &&
                             _searchQuery.trim().isEmpty &&
                             _activeCategory != SessionCategory.automation &&
-                            _activeCategory != SessionCategory.a2a
+                            _activeCategory != SessionCategory.a2a &&
+                            _activeCategory != SessionCategory.channels
                         ? _createNewSession
                         : null,
                   ),
@@ -5414,6 +5453,13 @@ class _SessionListScreenState extends State<SessionListScreen>
           key: const ValueKey('session-filter-a2a'),
           value: SessionCategory.a2a,
           label: SessionCategory.a2a.label(s),
+          flex: 1,
+          horizontalPadding: 4,
+        ),
+        HermesSegment(
+          key: const ValueKey('session-filter-channels'),
+          value: SessionCategory.channels,
+          label: SessionCategory.channels.label(s),
           flex: 1,
           horizontalPadding: 4,
         ),
@@ -6799,6 +6845,7 @@ class _FilteredEmptyState extends StatelessWidget {
   final bool hidden;
   final bool automation;
   final bool a2a;
+  final bool channels;
   final bool searching;
   final VoidCallback? onCreateNew;
 
@@ -6807,6 +6854,7 @@ class _FilteredEmptyState extends StatelessWidget {
     this.hidden = false,
     required this.automation,
     this.a2a = false,
+    this.channels = false,
     required this.searching,
     this.onCreateNew,
   });
@@ -6837,6 +6885,10 @@ class _FilteredEmptyState extends StatelessWidget {
       icon = HIcons.hub_outlined;
       title = s.slEmptyA2aTitle;
       subtitle = s.slEmptyA2aSubtitle;
+    } else if (channels) {
+      icon = HIcons.forum_outlined;
+      title = s.slEmptyChannelsTitle;
+      subtitle = s.slEmptyChannelsSubtitle;
     } else {
       icon = HIcons.chat_bubble_outline;
       title = s.slEmptyTitle;
