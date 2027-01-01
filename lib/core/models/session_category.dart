@@ -33,7 +33,7 @@ abstract final class AutomationSessionSources {
     'oneshot',
   };
 
-  static bool contains(String source) => _set.contains(source.trim());
+  static bool contains(String source) => _set.contains(source.trim().toLowerCase());
 }
 
 /// Sources that are not human chats even though they are not automation runs.
@@ -53,7 +53,7 @@ abstract final class ChannelSessionSources {
     'weixin', 'wechat', 'qqbot', 'qq', 'feishu', 'line', 'teams', 'irc',
     'google_chat', 'buzz', 'ntfy', 'raft', 'simplex', 'photon',
   ];
-  static bool contains(String source) => _set.contains(source.trim());
+  static bool contains(String source) => _set.contains(source.trim().toLowerCase());
 }
 
 abstract final class NonChatSessionSources {
@@ -61,7 +61,7 @@ abstract final class NonChatSessionSources {
   static const String botRoom = 'bot_room';
   static const List<String> values = <String>[a2a, botRoom];
   static const Set<String> _set = <String>{a2a, botRoom};
-  static bool contains(String source) => _set.contains(source.trim());
+  static bool contains(String source) => _set.contains(source.trim().toLowerCase());
 }
 
 extension SessionCategoryScope on SessionCategory {

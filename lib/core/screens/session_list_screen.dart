@@ -3673,7 +3673,8 @@ class _SessionListScreenState extends State<SessionListScreen>
       final byPlatform = <String, List<Session>>{};
       final order = <String>[];
       for (final s in sessions) {
-        final key = s.source.trim().isEmpty ? 'other' : s.source.trim();
+        final raw = s.source.trim().toLowerCase();
+        final key = raw.isEmpty ? 'other' : raw;
         final rows = byPlatform.putIfAbsent(key, () {
           order.add(key);
           return <Session>[];
@@ -3698,7 +3699,36 @@ class _SessionListScreenState extends State<SessionListScreen>
           ),
         );
         if (!collapsed) {
-          out.addAll(card(platformDisplayName(key), rows, first: false));
+          // Channel sessions are long-lived: bucket by last activity so an
+          // old session that is active today appears under Today, not its
+          // creation date.
+          final now = _now();
+          final locale = Localizations.localeOf(context);
+          final firstDay = MaterialLocalizations.of(context).firstDayOfWeekIndex;
+          final weekStartsOn = firstDay == 0 ? DateTime.sunday : firstDay;
+          final buckets = <CalendarBucketKey, List<Session>>{};
+          final bucketOrder = <CalendarBucketKey>[];
+          for (final row in rows) {
+            final bucketKey = calendarBucket(
+              row.lastActivityAt,
+              now,
+              weekStartsOn: weekStartsOn,
+            );
+            final bucketRows = buckets.putIfAbsent(bucketKey, () {
+              bucketOrder.add(bucketKey);
+              return <Session>[];
+            });
+            bucketRows.add(row);
+          }
+          for (final bucketKey in bucketOrder) {
+            out.addAll(
+              card(
+                calendarBucketLabel(str, bucketKey, locale),
+                buckets[bucketKey]!,
+                first: false,
+              ),
+            );
+          }
         }
       }
       return out;

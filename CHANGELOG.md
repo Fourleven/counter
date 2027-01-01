@@ -1,3 +1,16 @@
+## Counter 1.1.0 · build 4
+
+- Channel platform groups bucket sessions by last activity (Today / Yesterday / this week / older date), not creation date, so long-lived channel threads stay under the right recent section.
+
+## Counter 1.1.0 · build 3
+
+- Inside expanded channel platform groups, use the standard date sections (Today / Yesterday / …) instead of repeating the platform header with its count.
+- Normalize platform source keys to lowercase so `Feishu` and `feishu` share one group.
+
+## Counter 1.1.0 · build 2
+
+- Normalize channel platform source keys to lowercase before grouping and category matching; prevents `Feishu` and `feishu` from producing two platform groups.
+
 ## Counter 1.1.0 · build 1
 
 - Channels platform groups can now collapse/expand from the group header (state kept while the list stays open).

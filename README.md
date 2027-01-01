@@ -39,7 +39,7 @@ Counter 是一个面向 **HarmonyOS** 的 Hermes Agent 手机客户端：连上�
 3. 打开 Counter，填 Hermes Dashboard 地址登录，或选 SSH / 应用内 Tailscale 节点连接。
 
 - 包名：`com.fourleven.counter`
-- 当前版本：`1.1.0 / build 1`
+- 当前版本：`1.1.0 / build 4`
 - 需要 HarmonyOS 5.0.5 (API 17) 及以上、arm64 真机，以及一个能连上的 Hermes Agent。
 
 ## 从源码构建
