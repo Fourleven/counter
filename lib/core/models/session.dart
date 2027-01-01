@@ -47,6 +47,8 @@ class Session implements SessionSortKey {
   final String title;
   final String model;
   final String source;
+  /// Messaging/A2A peer identity when the server publishes `user_id`.
+  final String? userId;
   final int messageCount;
   final bool isActive;
   final String preview;
@@ -147,6 +149,7 @@ class Session implements SessionSortKey {
     required this.title,
     required this.model,
     required this.source,
+    this.userId,
     required this.messageCount,
     required this.isActive,
     required this.preview,
@@ -725,6 +728,10 @@ class Session implements SessionSortKey {
           _boundedText(_mentionDisplayValue(json['title']), 512) ?? 'Untitled',
       model: _boundedText(json['model'], 256) ?? 'Default',
       source: _boundedText(json['source'], 128) ?? '',
+      userId: _boundedText(
+        json['user_id'] ?? json['user_name'],
+        512,
+      ),
       messageCount: _nonNegativeInt(json['message_count']) ?? 0,
       isActive: explicitActive is bool ? explicitActive : endedAt == null,
       preview: _boundedText(_mentionDisplayValue(json['preview']), 2048) ?? '',

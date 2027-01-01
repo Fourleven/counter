@@ -1,3 +1,7 @@
+## Counter 1.0.0 · build 2
+
+- Fix A2A peer grouping: use the session's peer (`user_id` from Hermes) instead of the session title; unknown peers group under A2A instead of repeating each title.
+
 ## Counter 1.0.0 · build 1
 
 Counter versioning is now independent from Hermes Console: product version `1.0.0`, build `1`, versionCode `1000001`; upstream baseline remains Hermes Console v1.5.0.

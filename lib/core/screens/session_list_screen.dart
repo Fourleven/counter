@@ -3614,14 +3614,8 @@ class _SessionListScreenState extends State<SessionListScreen>
   }
 
   String a2aPeerName(Session session) {
-    final title = session.title.trim();
-    if (title.toLowerCase().startsWith('a2a-')) {
-      final rest = title.substring(4);
-      final cut = rest.indexOf('-');
-      final peer = cut > 0 ? rest.substring(0, cut) : rest;
-      if (peer.trim().isNotEmpty) return peer.trim();
-    }
-    return session.title.trim().isEmpty ? 'A2A' : session.title.trim();
+    final peer = (session.userId ?? '').trim();
+    return peer.isEmpty ? 'A2A' : peer;
   }
 
   String platformDisplayName(String source) => switch (source.trim().toLowerCase()) {
