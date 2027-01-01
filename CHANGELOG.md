@@ -1,3 +1,8 @@
+## Counter 1.1.0 · build 1
+
+- Channels platform groups can now collapse/expand from the group header (state kept while the list stays open).
+- A2A grouping now uses the peer identity (`user_id`/`user_name`) and shows one group per peer, never a session title.
+
 ## Counter 1.0.0 · build 2
 
 - Fix A2A peer grouping: use the session's peer (`user_id` from Hermes) instead of the session title; unknown peers group under A2A instead of repeating each title.

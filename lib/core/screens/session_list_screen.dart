@@ -513,6 +513,7 @@ class _SessionListScreenState extends State<SessionListScreen>
 
   /// L11: «Terminados» opened at the list's foot (folded at first).
   bool _settledOpen = false;
+  final Set<String> _collapsedPlatforms = <String>{};
 
   /// v3: the filter chosen above the list (all, at first).
   _QuickFilter _quickFilter = _QuickFilter.all;
@@ -3682,7 +3683,23 @@ class _SessionListScreenState extends State<SessionListScreen>
       final out = <Object>[];
       for (final key in order) {
         final rows = byPlatform[key]!;
-        out.addAll(card(platformDisplayName(key), rows, first: out.isEmpty));
+        final collapsed = _collapsedPlatforms.contains(key);
+        out.add(
+          _SessionGroupHeader(
+            label: platformDisplayName(key),
+            count: rows.length,
+            first: out.isEmpty,
+            collapsed: collapsed,
+            onTap: () => setState(() {
+              if (!_collapsedPlatforms.add(key)) {
+                _collapsedPlatforms.remove(key);
+              }
+            }),
+          ),
+        );
+        if (!collapsed) {
+          out.addAll(card(platformDisplayName(key), rows, first: false));
+        }
       }
       return out;
     }
@@ -5659,11 +5676,15 @@ class _SessionGroupHeader {
   final String label;
   final int count;
   final bool first;
+  final bool collapsed;
+  final VoidCallback? onTap;
 
   const _SessionGroupHeader({
     required this.label,
     required this.count,
     required this.first,
+    this.collapsed = false,
+    this.onTap,
   });
 }
 
@@ -5694,45 +5715,57 @@ class _SessionSectionLabel extends StatelessWidget {
     final style = HermesType.caption.copyWith(color: colors.textTertiary);
     // v3 (as T3): the label small and quiet, as it is written («Fijadas»,
     // «Hoy»), a hairline to its count; no caps and no box of its own.
-    return Semantics(
-      header: true,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          HermesSpace.x1,
-          header.first ? HermesSpace.x1 : HermesSpace.x3,
-          HermesSpace.x1,
-          HermesSpace.x2,
-        ),
-        // The label keeps all it needs (up to most of the line, then «…»);
-        // the hairline takes what is left.
-        child: LayoutBuilder(
-          builder: (context, box) => Row(
-            children: [
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: box.maxWidth * labelShare,
-                ),
-                child: Text(
-                  header.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: style,
-                ),
+    final content = Padding(
+      padding: EdgeInsets.fromLTRB(
+        HermesSpace.x1,
+        header.first ? HermesSpace.x1 : HermesSpace.x3,
+        HermesSpace.x1,
+        HermesSpace.x2,
+      ),
+      // The label keeps all it needs (up to most of the line, then «…»);
+      // the hairline takes what is left.
+      child: LayoutBuilder(
+        builder: (context, box) => Row(
+          children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: box.maxWidth * labelShare,
               ),
-              const SizedBox(width: HermesSpace.x2),
-              Expanded(
-                child: Container(
-                  key: const ValueKey('session-section-line'),
-                  height: 1,
-                  color: HermesChrome.of(colors).line,
-                ),
+              child: Text(
+                header.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: style,
               ),
-              const SizedBox(width: HermesSpace.x2),
-              Text('${header.count}', style: style),
+            ),
+            if (header.onTap != null) ...[
+              const SizedBox(width: HermesSpace.x1),
+              Text(header.collapsed ? '▸' : '▾', style: style),
             ],
-          ),
+            const SizedBox(width: HermesSpace.x2),
+            Expanded(
+              child: Container(
+                key: const ValueKey('session-section-line'),
+                height: 1,
+                color: HermesChrome.of(colors).line,
+              ),
+            ),
+            const SizedBox(width: HermesSpace.x2),
+            Text('${header.count}', style: style),
+          ],
         ),
       ),
+    );
+    return Semantics(
+      header: true,
+      button: header.onTap != null,
+      child: header.onTap == null
+          ? content
+          : GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: header.onTap,
+              child: content,
+            ),
     );
   }
 }

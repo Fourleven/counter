@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.fourleven.counter",
     "vendor": "Fourleven Studio",
-    "versionCode": 1000002,
-    "versionName": "1.0.0",
+    "versionCode": 1010001,
+    "versionName": "1.1.0",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }
